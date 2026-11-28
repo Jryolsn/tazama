@@ -1,11 +1,19 @@
 # Status
 
-_Last updated: 2026-11-24_
+_Last updated: 2026-11-28_
 
 Project state at a glance. Work in progress is planned in `dev-tickets/` (map: `dev-tickets/INDEX.md`);
 how to work in this repo: `AGENT.md`.
 
 ## Now
+- Web shortcuts (2026-11-28): Settings > Web shortcuts adds a website as an app with its own name (package name
+  `tazama.web.<id>`, stored as JSON in `web_shortcuts`, merged into the app sync in `AppsService`, site icon fetched
+  to `web_icons/`). Opens in `WebShortcutActivity` (own `:web` process and WebView data dir): D-pad pointer, OK clicks,
+  hold OK = key mode, Back = back/close, hold Back = close, fullscreen video (OK play/pause, Left/Right seek 10 s).
+  Private by default: history, cookies, cache and site data cleared on leave; "Stay signed in" (`web_shortcuts_keep_data`)
+  keeps cookies and site storage only. Hide, lock and Require VPN work; lock and VPN are checked when the shortcut opens
+  (MainActivity), and VPN coverage is Tazama's own (Tazama must be in a per-app VPN's list). Optional desktop site per
+  shortcut. Not yet tested on the TV.
 - One home layout (2026-11-21): the Rows/Orbit/Aurora layouts, the Watch Next row and the dock are gone.
   Bottom: taskbar with one category row at a time (button on the left picks the category, saved as
   `taskbar_category_id`). Above: desktop with pages of widgets (`lib/desktop/`, stored as JSON in

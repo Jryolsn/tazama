@@ -27,9 +27,14 @@ import 'package:flauncher/database.dart';
 import 'package:flauncher/flauncher_channel.dart';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'dart:convert';
+import 'dart:ui' as ui;
 
 import '../models/app.dart';
 import '../models/category.dart';
+import '../models/web_shortcut.dart';
 
 class AppsService extends ChangeNotifier
 {
@@ -45,6 +50,11 @@ class AppsService extends ChangeNotifier
   Map<String, Uint8List> _bannerCache = Map();
 
   Map<int, Category> _categoriesById = Map();
+
+  static const String _webShortcutsKey = 'web_shortcuts';
+  static const String _webKeepDataKey = 'web_shortcuts_keep_data';
+  List<WebShortcut> _webShortcuts = [];
+  bool _webKeepData = false;
 
   // Cached SharedPreferences instance to avoid repeated disk I/O
   SharedPreferences? _prefs;
@@ -268,7 +278,11 @@ class AppsService extends ChangeNotifier
     Future<List<AppCategory>> appsCategoriesFuture = _database.getAppsCategories();
     Future<List<Category>> categoriesFuture = _database.getCategories();
     Future<List<LauncherSpacer>> spacersFuture = _database.getLauncherSpacers();
-    List<Map<dynamic, dynamic>> appsFromSystem = await _fLauncherChannel.getApplications();
+    await _loadWebShortcuts();
+    List<Map<dynamic, dynamic>> appsFromSystem = [
+      ...await _fLauncherChannel.getApplications(),
+      ..._webShortcuts.map((shortcut) => shortcut.toSystemMap()),
+    ];
     Iterable<MapEntry<String, (Map, AppsCompanion)>> appEntries = appsFromSystem.map(
             (appFromSystem) => new MapEntry(appFromSystem['packageName'], (appFromSystem, _buildAppCompanion(appFromSystem))));
     Map<String, (Map, AppsCompanion)> appsFromSystemByPackageName = Map.fromEntries(appEntries);
@@ -280,6 +294,10 @@ class AppsService extends ChangeNotifier
     final List<String> uninstalledApplications = [];
     for (App app in appsRemovedFromSystem) {
       String packageName = app.packageName;
+      if (WebShortcut.isWebPackage(packageName)) {
+        uninstalledApplications.add(packageName);
+        continue;
+      }
 
       // TODO: Is this really necessary? Can't we get this information from the getApplications method?
       bool appExists = await _fLauncherChannel.applicationExists(packageName);
@@ -401,6 +419,8 @@ class AppsService extends ChangeNotifier
       // Ignore other errors reading custom banner
     }
 
+    if (WebShortcut.isWebPackage(packageName)) return Uint8List(0);
+
     final bytes = await _fLauncherChannel.getApplicationBanner(packageName);
     if (bytes.isNotEmpty) {
       _bannerCache[packageName] = bytes;
@@ -441,7 +461,9 @@ class AppsService extends ChangeNotifier
     if (_iconCache.containsKey(packageName)) {
       return _iconCache[packageName]!;
     }
-    final bytes = await _fLauncherChannel.getApplicationIcon(packageName);
+    final bytes = WebShortcut.isWebPackage(packageName)
+        ? await _readWebIcon(WebShortcut.idOf(packageName)!)
+        : await _fLauncherChannel.getApplicationIcon(packageName);
     if (bytes.isNotEmpty) {
       _iconCache[packageName] = bytes;
     }
@@ -452,6 +474,12 @@ class AppsService extends ChangeNotifier
     app.lastLaunchedAt = DateTime.now();
     await _database.updateApp(app.packageName, AppsCompanion(lastLaunchedAt: Value(app.lastLaunchedAt)));
     notifyListeners();
+
+    final web = webShortcutOf(app);
+    if (web != null) {
+      await _fLauncherChannel.openWebShortcut(web.packageName, web.url, web.name, keepData: _webKeepData, desktop: web.desktop);
+      return;
+    }
 
     Future<void> future;
     if (app.action == null) {
@@ -464,9 +492,158 @@ class AppsService extends ChangeNotifier
     return future;
   }
 
-  Future<void> openAppInfo(App app) => _fLauncherChannel.openAppInfo(app.packageName);
+  Future<void> openAppInfo(App app) async {
+    if (!WebShortcut.isWebPackage(app.packageName)) await _fLauncherChannel.openAppInfo(app.packageName);
+  }
 
-  Future<void> uninstallApp(App app) => _fLauncherChannel.uninstallApp(app.packageName);
+  Future<void> uninstallApp(App app) async {
+    if (WebShortcut.isWebPackage(app.packageName)) {
+      await removeWebShortcut(WebShortcut.idOf(app.packageName)!);
+    } else {
+      await _fLauncherChannel.uninstallApp(app.packageName);
+    }
+  }
+
+  // Web shortcuts: websites shown as apps, opened in Tazama's own WebView.
+
+  List<WebShortcut> get webShortcuts => List.unmodifiable(_webShortcuts);
+
+  /// Keep cookies and site storage between visits (stay signed in). Off = nothing survives closing.
+  bool get webKeepData => _webKeepData;
+
+  WebShortcut? webShortcutOf(App app) {
+    final id = WebShortcut.idOf(app.packageName);
+    return id == null ? null : _webShortcuts.firstWhereOrNull((s) => s.id == id);
+  }
+
+  Future<void> _loadWebShortcuts() async {
+    final SharedPreferences prefs;
+    try {
+      prefs = await _prefsAsync;
+    } catch (_) {
+      return;
+    }
+    _webKeepData = prefs.getBool(_webKeepDataKey) ?? false;
+    final raw = prefs.getString(_webShortcutsKey);
+    if (raw == null) {
+      _webShortcuts = [];
+      return;
+    }
+    try {
+      _webShortcuts = (jsonDecode(raw) as List)
+          .map((e) => WebShortcut.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
+      _webShortcuts = [];
+    }
+  }
+
+  Future<void> _saveWebShortcuts() async {
+    final prefs = await _prefsAsync;
+    await prefs.setString(_webShortcutsKey, jsonEncode(_webShortcuts.map((s) => s.toJson()).toList()));
+  }
+
+  Future<void> setWebKeepData(bool value) async {
+    _webKeepData = value;
+    final prefs = await _prefsAsync;
+    await prefs.setBool(_webKeepDataKey, value);
+    notifyListeners();
+  }
+
+  /// Adds a shortcut and puts it in the same category new apps go to. [url] must already be normalized.
+  Future<WebShortcut> addWebShortcut(String name, String url) async {
+    final shortcut = WebShortcut(id: DateTime.now().microsecondsSinceEpoch.toRadixString(36), name: name, url: url);
+    _webShortcuts.add(shortcut);
+    await _saveWebShortcuts();
+    await _refreshState(shouldNotifyListeners: false);
+    final app = _applications[shortcut.packageName];
+    final target = _findTargetCategoryForNewApp();
+    if (app != null && target != null) {
+      await addToCategory(app, target, shouldNotifyListeners: false);
+    }
+    notifyListeners();
+    unawaited(_fetchWebIcon(shortcut));
+    return shortcut;
+  }
+
+  Future<void> updateWebShortcut(String id, {String? name, String? url, bool? desktop}) async {
+    final shortcut = _webShortcuts.firstWhereOrNull((s) => s.id == id);
+    if (shortcut == null) return;
+    final urlChanged = url != null && url != shortcut.url;
+    if (name != null) shortcut.name = name;
+    if (url != null) shortcut.url = url;
+    if (desktop != null) shortcut.desktop = desktop;
+    await _saveWebShortcuts();
+    await _refreshState();
+    if (urlChanged) unawaited(_fetchWebIcon(shortcut));
+  }
+
+  Future<void> removeWebShortcut(String id) async {
+    final shortcut = _webShortcuts.firstWhereOrNull((s) => s.id == id);
+    if (shortcut == null) return;
+    _webShortcuts.remove(shortcut);
+    await _saveWebShortcuts();
+    try {
+      await (await _webIconFile(id)).delete();
+    } catch (_) {}
+    _iconCache.remove(shortcut.packageName);
+    await removeCustomAppBanner(shortcut.packageName);
+    await _database.deleteApps([shortcut.packageName]);
+    await _refreshState();
+  }
+
+  /// Re-reads the site icon, e.g. after it failed while offline.
+  Future<bool> refreshWebIcon(String id) async {
+    final shortcut = _webShortcuts.firstWhereOrNull((s) => s.id == id);
+    return shortcut != null && await _fetchWebIcon(shortcut);
+  }
+
+  Future<File> _webIconFile(String id) async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}/web_icons/$id');
+  }
+
+  Future<Uint8List> _readWebIcon(String id) async {
+    try {
+      final file = await _webIconFile(id);
+      if (await file.exists()) return await file.readAsBytes();
+    } catch (_) {}
+    return Uint8List(0);
+  }
+
+  /// Looks for the site's best icon (apple-touch-icon, declared icons, then /favicon.ico) and saves it.
+  /// Only the page itself and the icon are fetched, without cookies.
+  Future<bool> _fetchWebIcon(WebShortcut shortcut) async {
+    final page = Uri.parse(shortcut.url);
+    final candidates = <Uri>[];
+    try {
+      final response = await http.get(page).timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200) {
+        candidates.addAll(webIconCandidates(response.body, response.request?.url ?? page));
+      }
+    } catch (_) {}
+    candidates.add(page.resolve('/apple-touch-icon.png'));
+    candidates.add(page.resolve('/favicon.ico'));
+
+    for (final uri in candidates.toSet()) {
+      try {
+        final response = await http.get(uri).timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200 || response.bodyBytes.length < 64) continue;
+        final codec = await ui.instantiateImageCodec(response.bodyBytes);
+        codec.dispose();
+        final file = await _webIconFile(shortcut.id);
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(response.bodyBytes, flush: true);
+        _iconCache.remove(shortcut.packageName);
+        _dirtyImagePackages.add(shortcut.packageName);
+        notifyListeners();
+        return true;
+      } catch (_) {
+        // not an image we can show, try the next one
+      }
+    }
+    return false;
+  }
 
   Future<void> openSettings() => _fLauncherChannel.openSettings();
 

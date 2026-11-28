@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flauncher/models/app.dart';
 import 'package:flauncher/models/category.dart';
+import 'package:flauncher/models/web_shortcut.dart';
+import 'package:flauncher/widgets/settings/web_shortcuts_page.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/widgets/add_to_category_dialog.dart';
 import 'package:flauncher/widgets/settings/focusable_settings_tile.dart';
@@ -26,6 +28,7 @@ class AppDetailsPage extends StatelessWidget {
     AppsService appsService = context.watch<AppsService>();
     AppLockService appLock = context.watch<AppLockService>();
     VpnGuardService vpnGuard = context.watch<VpnGuardService>();
+    final WebShortcut? web = appsService.webShortcutOf(application);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -35,10 +38,10 @@ class AppDetailsPage extends StatelessWidget {
             FutureBuilder<Uint8List>(
               future: appsService.getAppIcon(application.packageName),
               builder: (context, snapshot) {
-                if (snapshot.hasData) {
+                if (snapshot.hasData && snapshot.data!.isNotEmpty) {
                   return Image.memory(snapshot.data!, width: 50, height: 50);
                 }
-                return const Icon(Icons.android_rounded, size: 50);
+                return Icon(web != null ? Icons.public_rounded : Icons.android_rounded, size: 50);
               },
             ),
             const SizedBox(width: 16),
@@ -53,7 +56,9 @@ class AppDetailsPage extends StatelessWidget {
                     maxLines: 1,
                   ),
                   Text(
-                    "v${application.version}",
+                    web?.url ?? "v${application.version}",
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -116,16 +121,24 @@ class AppDetailsPage extends StatelessWidget {
                   ),
                 ),
               const SettingsSectionDivider(),
-              _buildListTile(
-                context,
-                icon: Icons.info_rounded,
-                title: localizations.appInfo,
-                onTap: () => appsService.openAppInfo(application),
-              ),
+              if (web != null)
+                _buildListTile(
+                  context,
+                  icon: Icons.edit_rounded,
+                  title: 'Edit web shortcut',
+                  onTap: () => editWebShortcut(context, web),
+                )
+              else
+                _buildListTile(
+                  context,
+                  icon: Icons.info_rounded,
+                  title: localizations.appInfo,
+                  onTap: () => appsService.openAppInfo(application),
+                ),
               _buildListTile(
                 context,
                 icon: Icons.delete_rounded,
-                title: localizations.uninstall,
+                title: web != null ? 'Remove shortcut' : localizations.uninstall,
                 onTap: () async {
                     await appsService.uninstallApp(application);
                     Navigator.of(context).pop();

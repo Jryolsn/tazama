@@ -27,6 +27,7 @@ Two apps live in this repository:
 | `lib/media_panel/` | Media panel (hold Home): cameras, Home Assistant cards. |
 | `lib/home_assistant/` | Home Assistant module (connection, controls, notices). |
 | `lib/widgets/settings/` | Settings pages. |
+| `lib/models/web_shortcut.dart`, `lib/widgets/settings/web_shortcuts_page.dart` | Web shortcuts (websites as apps); browser is `WebShortcutActivity.java`. |
 | `lib/database.dart` | Drift database. `database.drift.dart` is generated; schemas in `drift_schemas/`. |
 | `lib/l10n/` | Strings (ARB). English only. |
 | `android/app/src/main/java/com/leanbitlab/ltvL/` | Native side (method channel, accessibility service, `PhoneCameraActivity`, `LinkWakeService`). The Gradle namespace is still `com.omeda.arc` (upstream). Do not rename packages without need. |

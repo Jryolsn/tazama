@@ -24,8 +24,16 @@ public class VpnGateActivity extends Activity implements VpnGuard.Listener {
     static final String EXTRA_LAUNCH = "launch";
     /** The VPN went down while the app was in use. */
     static final String EXTRA_DROPPED = "dropped";
+    /** Optional: what to start instead of the package's launcher activity (web shortcuts). */
+    static final String EXTRA_LAUNCH_INTENT = "launchIntent";
+    /** Optional: name to show when the package isn't an installed app. */
+    static final String EXTRA_LABEL = "label";
 
     private String packageName;
+    /** Package whose traffic must go through the VPN: Tazama itself for web shortcuts. */
+    private String coverPackage;
+    private Intent launchIntent;
+    private String label;
     private TextView titleView;
     private TextView textView;
     private LinearLayout buttons;
@@ -71,7 +79,7 @@ public class VpnGateActivity extends Activity implements VpnGuard.Listener {
     protected void onResume() {
         super.onResume();
         VpnGuard.addListener(this);
-        if (VpnGuard.isProtected(this, packageName)) proceed();
+        if (VpnGuard.isProtected(this, coverPackage)) proceed();
     }
 
     @Override
@@ -82,11 +90,14 @@ public class VpnGateActivity extends Activity implements VpnGuard.Listener {
 
     @Override
     public void onVpnChanged(boolean up) {
-        if (up && VpnGuard.isProtected(this, packageName)) proceed();
+        if (up && VpnGuard.isProtected(this, coverPackage)) proceed();
     }
 
     private void show(Intent intent) {
         packageName = intent.getStringExtra(EXTRA_PACKAGE);
+        launchIntent = intent.getParcelableExtra(EXTRA_LAUNCH_INTENT);
+        label = intent.getStringExtra(EXTRA_LABEL);
+        coverPackage = launchIntent != null ? getPackageName() : packageName;
         boolean dropped = intent.getBooleanExtra(EXTRA_DROPPED, false);
         String app = appLabel(packageName);
 
@@ -103,8 +114,11 @@ public class VpnGateActivity extends Activity implements VpnGuard.Listener {
         if (VpnGuard.isUp(this)) {
             // The VPN is up, but this app isn't one of the apps it tunnels.
             titleView.setText(app + " is not on the VPN");
-            textView.setText("The VPN is on, but " + app + " isn't in " + vpnName
-                    + "'s list of apps.\nAdd it there to continue.");
+            textView.setText(launchIntent != null
+                    ? "The VPN is on, but Tazama (which opens web shortcuts) isn't in " + vpnName
+                            + "'s list of apps.\nAdd it there to continue."
+                    : "The VPN is on, but " + app + " isn't in " + vpnName
+                            + "'s list of apps.\nAdd it there to continue.");
         } else {
             titleView.setText(dropped ? "VPN disconnected" : "VPN is off");
             textView.setText(dropped
@@ -130,14 +144,26 @@ public class VpnGateActivity extends Activity implements VpnGuard.Listener {
     /** The VPN is up: get out of the way, and start the app if Arc was opening it. */
     private void proceed() {
         if (isFinishing()) return;
-        if (getIntent().getBooleanExtra(EXTRA_LAUNCH, false)) openApp(packageName);
+        if (getIntent().getBooleanExtra(EXTRA_LAUNCH, false)) launch();
         finish();
     }
 
     private void openAnyway() {
         VpnGuard.allowAnyway(packageName);
-        if (getIntent().getBooleanExtra(EXTRA_LAUNCH, false)) openApp(packageName);
+        if (getIntent().getBooleanExtra(EXTRA_LAUNCH, false)) launch();
         finish();
+    }
+
+    private void launch() {
+        if (launchIntent != null) {
+            try {
+                startActivity(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) {
+                // nothing to open
+            }
+        } else {
+            openApp(packageName);
+        }
     }
 
     private void openApp(String pkg) {
@@ -160,6 +186,7 @@ public class VpnGateActivity extends Activity implements VpnGuard.Listener {
     }
 
     private String appLabel(String pkg) {
+        if (this.label != null) return this.label;
         String label = VpnGuard.label(this, pkg);
         return label != null ? label : "This app";
     }

@@ -17,6 +17,7 @@
  */
 
 import 'dart:io';
+import 'package:flauncher/models/web_shortcut.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flauncher/flauncher_channel.dart';
@@ -323,6 +324,7 @@ onPressed: () async {
                      }
                    ),
                    const Divider(),
+                   if (!WebShortcut.isWebPackage(widget.application.packageName))
                    TextButton(
                      child: Row(
                        children: [

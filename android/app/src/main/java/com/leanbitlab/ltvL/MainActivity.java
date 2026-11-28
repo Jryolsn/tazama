@@ -77,6 +77,8 @@ public class MainActivity extends FlutterActivity {
     private static final int REQUEST_CODE_READ_TV_LISTINGS = 1001;
     private static final String COLUMN_ASPECT_RATIO = "aspect_ratio";
     private static final int REQUEST_PIN = 2001;
+    private static final int REQUEST_WEB_PIN = 2002;
+    private Intent pendingWebIntent;
     /** Set by the quick panel's "All launcher settings": Arc opens its settings when it shows. */
     static volatile boolean openSettingsOnResume;
     /** Which settings to open on resume: "settings" or "home_assistant". */
@@ -87,6 +89,12 @@ public class MainActivity extends FlutterActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_WEB_PIN) {
+            Intent web = pendingWebIntent;
+            pendingWebIntent = null;
+            if (resultCode == RESULT_OK && web != null) openWebShortcutUnlocked(web);
+            return;
+        }
         if (requestCode == REQUEST_PIN && pendingPinResult != null) {
             pendingPinResult.success(resultCode == RESULT_OK);
             pendingPinResult = null;
@@ -145,6 +153,14 @@ public class MainActivity extends FlutterActivity {
                 case "openPhoneCamera" -> {
                     startActivity(new Intent(this, PhoneCameraActivity.class));
                     result.success(null);
+                }
+                case "openWebShortcut" -> {
+                    Intent web = new Intent(this, WebShortcutActivity.class)
+                            .putExtra(WebShortcutActivity.EXTRA_URL, call.<String>argument("url"))
+                            .putExtra(WebShortcutActivity.EXTRA_NAME, call.<String>argument("name"))
+                            .putExtra(WebShortcutActivity.EXTRA_KEEP_DATA, Boolean.TRUE.equals(call.<Boolean>argument("keepData")))
+                            .putExtra(WebShortcutActivity.EXTRA_DESKTOP, Boolean.TRUE.equals(call.<Boolean>argument("desktop")));
+                    result.success(openWebShortcut(web, call.argument("packageName")));
                 }
                 case "consumeOpenSettings" -> {
                     String target = openSettingsOnResume ? (openSettingsTarget == null ? "settings" : openSettingsTarget) : null;
@@ -601,6 +617,35 @@ public class MainActivity extends FlutterActivity {
             // noinspection deprecation
             return NetworkUtils.getNetworkInformation(this, connectivityManager.getActiveNetworkInfo());
         }
+    }
+
+    /** Web shortcuts run inside Tazama, so app lock and VPN guard are checked here instead of by the accessibility service. */
+    private boolean openWebShortcut(Intent web, String packageName) {
+        web.putExtra(WebShortcutActivity.EXTRA_PACKAGE, packageName);
+        if (packageName != null && AppLockStore.hasPin(this) && AppLockStore.isLocked(this, packageName)) {
+            pendingWebIntent = web;
+            startActivityForResult(new Intent(this, PinActivity.class)
+                    .putExtra(PinActivity.EXTRA_MODE, PinActivity.MODE_VERIFY)
+                    .putExtra(PinActivity.EXTRA_TYPE, AppLockStore.lockType(this)), REQUEST_WEB_PIN);
+            return true;
+        }
+        return openWebShortcutUnlocked(web);
+    }
+
+    private boolean openWebShortcutUnlocked(Intent web) {
+        String packageName = web.getStringExtra(WebShortcutActivity.EXTRA_PACKAGE);
+        if (packageName != null && VpnGuard.isGuarded(this, packageName)) {
+            web.putExtra(WebShortcutActivity.EXTRA_VPN_GUARDED, true);
+            if (!VpnGuard.isProtected(this, getPackageName())) {
+                return tryStartActivity(new Intent(this, VpnGateActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(VpnGateActivity.EXTRA_PACKAGE, packageName)
+                        .putExtra(VpnGateActivity.EXTRA_LAUNCH, true)
+                        .putExtra(VpnGateActivity.EXTRA_LAUNCH_INTENT, web)
+                        .putExtra(VpnGateActivity.EXTRA_LABEL, web.getStringExtra(WebShortcutActivity.EXTRA_NAME)));
+            }
+        }
+        return tryStartActivity(web);
     }
 
     private boolean tryStartActivity(Intent intent) {

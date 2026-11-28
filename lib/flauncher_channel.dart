@@ -57,6 +57,12 @@ class FLauncherChannel {
 
   Future<void> openSettings() async => await _methodChannel.invokeMethod('openSettings');
 
+  Future<bool> openWebShortcut(String packageName, String url, String name,
+          {required bool keepData, required bool desktop}) async =>
+      await _methodChannel.invokeMethod<bool>('openWebShortcut',
+          {'packageName': packageName, 'url': url, 'name': name, 'keepData': keepData, 'desktop': desktop}) ??
+      false;
+
   Future<void> openPhoneCamera() async => await _methodChannel.invokeMethod('openPhoneCamera');
 
   Future<void> openAppInfo(String packageName) async => await _methodChannel.invokeMethod('openAppInfo', packageName);
