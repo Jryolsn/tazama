@@ -38,6 +38,7 @@ import 'package:flauncher/widgets/settings/status_bar_panel_page.dart';
 import 'package:flauncher/widgets/settings/update_dialogs.dart';
 import 'package:flauncher/widgets/settings/general_settings_page.dart';
 import 'package:flauncher/widgets/settings/settings_theme.dart';
+import 'package:flauncher/widgets/settings/web_shortcuts_page.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flauncher/l10n/app_localizations.dart';
@@ -86,6 +87,7 @@ class SettingsPanelPage extends StatelessWidget {
               children: [
                 const SettingsGroupLabel('Home'),
                 _link(context, Icons.apps_rounded, 'Apps', route: ApplicationsPanelPage.routeName, autofocus: true),
+                _link(context, Icons.public_rounded, 'Web shortcuts', route: WebShortcutsPage.routeName),
                 _link(context, Icons.dashboard_rounded, 'Home screen', route: HomeScreenPage.routeName),
                 _link(context, Icons.palette_rounded, 'Look', route: MiscPanelPage.routeName),
                 _link(context, Icons.wallpaper_rounded, 'Background and screensaver', route: WallpaperPanelPage.routeName),
