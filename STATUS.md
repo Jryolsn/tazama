@@ -3,7 +3,7 @@
 _Last updated: 2026-11-28_
 
 Project state at a glance. Work in progress is planned in `dev-tickets/` (map: `dev-tickets/INDEX.md`);
-how to work in this repo: `AGENT.md`.
+ideas and things to fix: `BACKLOG.md`; how to work in this repo: `AGENT.md`.
 
 ## Now
 - Web shortcuts (2026-11-28): Settings > Web shortcuts adds a website as an app with its own name (package name
