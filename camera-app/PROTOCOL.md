@@ -35,3 +35,5 @@ Closing the socket stops the camera.
 The TV (LinkWakeService) listens on TCP 47801 and advertises `_tazamatv._tcp`, service name `TazamaTV-<tvId>`.
 TV sends `"TZW1"`, nonce[16]. Phone sends phoneId (UTF) and `HMAC-SHA256(tvKey, nonce || tvId)`.
 TV answers 0 and opens Phone camera (which then connects to the phone as above), or 1 if denied.
+If the TV is asleep it turns the screen on first (HDMI-CEC then wakes the TV set). The phone tries the TV's last
+known address before mDNS and retries both for up to 20 seconds, since a waking TV can be slow to answer.

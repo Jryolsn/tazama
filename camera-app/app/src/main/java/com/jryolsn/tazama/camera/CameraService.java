@@ -56,6 +56,8 @@ public class CameraService extends Service {
     static volatile boolean paused;
     static volatile boolean casting;
     static volatile boolean tvConnected;
+    /** What the TV is showing now: "" (nothing asked), "camera", "screen" or "paused". */
+    static volatile String source = "";
 
     private PairingStore store;
     private ServerSocket server;
@@ -150,6 +152,7 @@ public class CameraService extends Service {
         paused = false;
         casting = false;
         tvConnected = false;
+        source = "";
         Connection c = current;
         current = null;
         if (c != null) c.close();
@@ -191,17 +194,28 @@ public class CameraService extends Service {
         PendingIntent openPi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stopPi = PendingIntent.getService(this, 1,
                 new Intent(this, CameraService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL)
+        Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.presence_video_online)
                 .setContentTitle("Tazama Link")
                 .setContentText(text)
                 .setContentIntent(openPi)
-                .setOngoing(true)
-                .addAction(new Notification.Action.Builder(null, paused ? "Start streaming" : "Stop streaming",
-                        PendingIntent.getService(this, 2, new Intent(this, CameraService.class)
-                                .setAction(paused ? ACTION_RESUME : ACTION_PAUSE), PendingIntent.FLAG_IMMUTABLE)).build())
-                .addAction(new Notification.Action.Builder(null, "Turn off", stopPi).build())
-                .build();
+                .setOngoing(true);
+        // Only the action that fits what is happening now.
+        String label = null;
+        String action = null;
+        if (casting) {
+            label = "Stop casting";
+            action = ACTION_STOP_CAST;
+        } else if ("camera".equals(source)) {
+            label = "Stop camera";
+            action = ACTION_PAUSE;
+        }
+        if (action != null) {
+            b.addAction(new Notification.Action.Builder(null, label, PendingIntent.getService(this, 2,
+                    new Intent(this, CameraService.class).setAction(action),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        }
+        return b.addAction(new Notification.Action.Builder(null, "Turn off", stopPi).build()).build();
     }
 
     private void setStatus(String text) {
@@ -346,6 +360,7 @@ public class CameraService extends Service {
                 current = null;
                 final Connection gone = c;
                 tvConnected = false;
+                source = "";
                 cameraHandler.post(() -> {
                     stopSources(gone);
                     wantStream = false;
@@ -366,15 +381,21 @@ public class CameraService extends Service {
         Connection c = current;
         if (c == null) return;
         stopSources(c);
-        if (!wantStream) return;
+        if (!wantStream) {
+            source = "";
+            return;
+        }
         if (paused) {
+            source = "paused";
             c.source("paused");
-            setStatus("Stopped. Tap Start streaming to continue.");
+            setStatus("Paused. The TV shows a still screen.");
         } else if (casting && screen != null) {
+            source = "screen";
             c.source("screen");
             screen.start(c);
             setStatus("Casting the screen to " + c.tvName);
         } else {
+            source = "camera";
             c.source("camera");
             streamer.start(c);
             setStatus("Streaming to " + c.tvName);
@@ -403,7 +424,7 @@ public class CameraService extends Service {
                 casting = true;
                 paused = false;
                 applySource();
-                setStatus(tvConnected ? "Casting the screen" : "Ready to cast. Open Phone camera on the TV.");
+                setStatus(tvConnected ? "Casting the screen" : "Waking the TV…");
             });
         } catch (RuntimeException e) {
             Log.w(TAG, "cannot start casting", e);
@@ -420,7 +441,7 @@ public class CameraService extends Service {
         screen = null;
         paused = false;
         applySource();
-        setStatus(tvConnected ? "Streaming the camera" : "Waiting for the TV");
+        setStatus(tvConnected ? "Streaming the camera" : "Waking the TV…");
     }
 
     /** Casting ended; the camera does not start by itself, the user restarts it. Camera thread. */
@@ -432,7 +453,7 @@ public class CameraService extends Service {
         screen = null;
         paused = true;
         applySource();
-        setStatus(tvConnected ? "Stopped. Tap Start streaming to continue." : "Ready for the TV");
+        setStatus(tvConnected ? "Casting stopped" : "Ready for the TV");
     }
 
     private void releaseLocks() {
