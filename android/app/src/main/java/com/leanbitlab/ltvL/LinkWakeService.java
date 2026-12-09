@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.util.Base64;
 import android.util.Log;
 
@@ -167,11 +168,30 @@ public class LinkWakeService extends Service {
             if (!ok) return;
             // Connect to the phone that asked, then open the view over whatever is on screen.
             p.edit().putString("last_id", phoneId).apply();
+            wakeScreen();
             Intent open = new Intent(this, PhoneCameraActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(open);
         } catch (Exception e) {
             Log.i(TAG, "wake failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Turns the screen on if the TV is asleep. Waking the Chromecast also makes it send HDMI-CEC
+     * One Touch Play, so the TV set turns on and switches input. PhoneCameraActivity has turnScreenOn
+     * as well; this lock covers the gap until it is shown.
+     */
+    @SuppressWarnings("deprecation")
+    private void wakeScreen() {
+        try {
+            PowerManager pm = getSystemService(PowerManager.class);
+            if (pm.isInteractive()) return;
+            PowerManager.WakeLock lock = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                    | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "Tazama:linkWake");
+            lock.acquire(10_000);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "cannot wake screen", e);
         }
     }
 

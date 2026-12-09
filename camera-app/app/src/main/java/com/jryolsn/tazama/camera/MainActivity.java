@@ -35,13 +35,15 @@ public class MainActivity extends Activity {
     private static final int REQ_CAST = 2;
 
     private PairingStore store;
-    private TextView status;
-    private Button power;
-    private Button stream;
-    private Button cast;
-    private String pendingTv;
-    private Button battery;
+    private TextView headline;
+    private TextView detail;
+    private LinearLayout actions;
+    private LinearLayout tvSection;
     private LinearLayout paired;
+    private Button battery;
+    private Button power;
+    private String pendingTv;
+    private boolean waking;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,49 +61,32 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(title);
 
-        status = new TextView(this);
-        status.setTextSize(17);
-        status.setPadding(0, dp(8), 0, dp(16));
-        col.addView(status);
+        headline = new TextView(this);
+        headline.setTextSize(20);
+        headline.setPadding(0, dp(16), 0, 0);
+        col.addView(headline);
+        detail = text("");
+        detail.setPadding(0, dp(2), 0, dp(12));
+        col.addView(detail);
 
-        power = button("Turn off", v -> togglePower());
-        col.addView(power);
+        // Rebuilt on every refresh so only the actions that fit the current state are shown.
+        actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        col.addView(actions);
 
-        col.addView(section("Send to TV"));
-        col.addView(button("Show camera on TV", v -> pickTv(tv -> showOnTv(tv, false))));
-        col.addView(button("Cast phone screen to TV", v -> pickTv(tv -> {
-            pendingTv = tv;
-            startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(),
-                    REQ_CAST);
-        })));
-        col.addView(text("The TV opens by itself. Stopping and casting are below."));
-        col.addView(section("Control"));
-        stream = button("Stop streaming", v -> {
-            startService(new Intent(this, CameraService.class)
-                    .setAction(CameraService.paused ? CameraService.ACTION_RESUME : CameraService.ACTION_PAUSE));
-            status.postDelayed(this::refresh, 300);
-        });
-        col.addView(stream);
-        cast = button("Stop casting", v -> toggleCast());
-        col.addView(cast);
-        col.addView(text("Casting asks what to share; on Android 14+ you can pick a single app."));
-
-        col.addView(section("Pair with a TV"));
-        TextView how = text("On the TV, open Phone camera in Tazama (quick panel or app list). It shows a QR code.");
-        col.addView(how);
-        col.addView(button("Scan TV code", v -> scan()));
-        col.addView(button("Enter code instead", v -> enterCode()));
-
-        col.addView(section("Paired TVs"));
+        tvSection = new LinearLayout(this);
+        tvSection.setOrientation(LinearLayout.VERTICAL);
+        tvSection.addView(section("TVs"));
         paired = new LinearLayout(this);
         paired.setOrientation(LinearLayout.VERTICAL);
-        col.addView(paired);
+        tvSection.addView(paired);
+        tvSection.addView(button("Pair another TV", v -> pairDialog()));
+        col.addView(tvSection);
 
-        col.addView(section("Tips"));
         battery = button("Allow running in the background", v -> askBattery());
         col.addView(battery);
-        col.addView(text("After the phone restarts, open this app once so the TV can reach it. "
-                + "Face unlock uses the camera when the phone wakes; the stream pauses for a moment and comes back."));
+        power = button("Turn off", v -> togglePower());
+        col.addView(power);
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(col);
@@ -148,14 +133,7 @@ public class MainActivity extends Activity {
 
     private void startCameraService() {
         startForegroundService(new Intent(this, CameraService.class));
-        status.postDelayed(this::refresh, 300);
-    }
-
-    private void toggleCast() {
-        if (CameraService.casting) {
-            startService(new Intent(this, CameraService.class).setAction(CameraService.ACTION_STOP_CAST));
-            status.postDelayed(this::refresh, 300);
-        }
+        headline.postDelayed(this::refresh, 300);
     }
 
     private interface TvChoice {
@@ -181,14 +159,28 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Wakes the TV; the TV then connects here and asks for video. */
+    /** Picks the source on the phone and, unless the TV is already showing it, wakes the TV to open it. */
     private void showOnTv(String tvId, boolean cast) {
         if (!cast) {
             startService(new Intent(this, CameraService.class).setAction(CameraService.ACTION_SHOW_CAMERA));
         }
-        Toast.makeText(this, "Looking for the TV…", Toast.LENGTH_SHORT).show();
+        if (CameraService.tvConnected) {
+            headline.postDelayed(this::refresh, 300);
+            return;
+        }
+        waking = true;
+        refresh();
         TvWaker.wake(this, store, tvId, (ok, msg) -> {
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            if (ok) {
+                // The TV connects back in a moment; keep saying so until it does.
+                headline.postDelayed(() -> {
+                    waking = false;
+                    refresh();
+                }, 10_000);
+            } else {
+                waking = false;
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            }
             refresh();
         });
     }
@@ -199,7 +191,7 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_CAST && resultCode == RESULT_OK && data != null) {
             startService(new Intent(this, CameraService.class).setAction(CameraService.ACTION_CAST)
                     .putExtra("code", resultCode).putExtra("data", data));
-            status.postDelayed(this::refresh, 500);
+            headline.postDelayed(this::refresh, 500);
             if (pendingTv != null) showOnTv(pendingTv, true);
         }
         pendingTv = null;
@@ -213,39 +205,99 @@ public class MainActivity extends Activity {
         } else {
             requestPermissions(permissions(), REQ_PERMISSIONS);
         }
-        status.postDelayed(this::refresh, 300);
+        headline.postDelayed(this::refresh, 300);
     }
 
     private void refresh() {
-        if (!hasPermissions()) {
-            status.setText("Camera permission is needed to stream to the TV.");
-        } else if (CameraService.running) {
-            status.setText(CameraService.status.isEmpty() ? "Ready for the TV" : CameraService.status);
-        } else {
-            status.setText("Off. The TV can't reach the phone.");
-        }
-        power.setText(CameraService.running ? "Turn off" : "Turn on");
-        stream.setEnabled(CameraService.running);
-        stream.setText(CameraService.paused ? "Start streaming" : "Stop streaming");
-        cast.setEnabled(CameraService.running && CameraService.casting);
+        actions.removeAllViews();
+        List<String[]> tvs = store.list();
+        boolean running = CameraService.running;
+        boolean connected = CameraService.tvConnected;
+        String source = CameraService.source;
 
+        if (!hasPermissions()) {
+            show("Camera access needed", "Tazama Link streams the camera to your TV.");
+            actions.addView(button("Allow camera", v -> requestPermissions(permissions(), REQ_PERMISSIONS)));
+        } else if (tvs.isEmpty()) {
+            show("Pair with your TV", "On the TV, open Phone camera in Tazama. It shows a QR code.");
+            actions.addView(button("Scan TV code", v -> scan()));
+            actions.addView(button("Enter code instead", v -> enterCode()));
+        } else if (!running) {
+            show("Off", "The TV can't reach the phone. After a phone restart, open this app once.");
+            actions.addView(button("Turn on", v -> togglePower()));
+        } else if (waking && !connected) {
+            show("Waking the TV…", "The TV turns on and opens the picture by itself.");
+        } else if (CameraService.casting) {
+            show(connected ? "Casting your screen" : "Waking the TV…", tvNameLine(tvs));
+            actions.addView(button("Stop casting", v -> send(CameraService.ACTION_STOP_CAST)));
+            actions.addView(button("Show camera instead", v -> pickTv(tv -> showOnTv(tv, false))));
+        } else if (connected && "camera".equals(source)) {
+            show("Camera on TV", tvNameLine(tvs));
+            actions.addView(button("Stop camera", v -> send(CameraService.ACTION_PAUSE)));
+            actions.addView(button("Cast screen instead", v -> pickTv(this::askCast)));
+        } else if (connected && "paused".equals(source)) {
+            show("Paused", "The TV is still open but shows no picture.");
+            actions.addView(button("Show camera", v -> pickTv(tv -> showOnTv(tv, false))));
+            actions.addView(button("Cast screen", v -> pickTv(this::askCast)));
+        } else {
+            show("Ready", tvNameLine(tvs));
+            actions.addView(button("Show camera on TV", v -> pickTv(tv -> showOnTv(tv, false))));
+            actions.addView(button("Cast screen to TV", v -> pickTv(this::askCast)));
+        }
+
+        boolean setUp = hasPermissions() && !tvs.isEmpty();
+        tvSection.setVisibility(setUp ? View.VISIBLE : View.GONE);
+        power.setVisibility(setUp && running ? View.VISIBLE : View.GONE);
         PowerManager pm = getSystemService(PowerManager.class);
-        battery.setVisibility(pm.isIgnoringBatteryOptimizations(getPackageName()) ? View.GONE : View.VISIBLE);
+        battery.setVisibility(setUp && !pm.isIgnoringBatteryOptimizations(getPackageName()) ? View.VISIBLE : View.GONE);
 
         paired.removeAllViews();
-        List<String[]> tvs = store.list();
-        if (tvs.isEmpty()) paired.addView(text("None yet."));
         for (String[] tv : tvs) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             TextView name = text(tv[1]);
             row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            row.addView(button("Remove", v -> {
-                store.remove(tv[0]);
-                refresh();
-            }));
+            row.addView(button("Remove", v -> new AlertDialog.Builder(this)
+                    .setTitle("Remove " + tv[1] + "?")
+                    .setMessage("You need to pair again to use it.")
+                    .setPositiveButton("Remove", (d, w) -> {
+                        store.remove(tv[0]);
+                        refresh();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show()));
             paired.addView(row);
         }
+    }
+
+    private void show(String head, String sub) {
+        headline.setText(head);
+        detail.setText(sub);
+        detail.setVisibility(sub.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private String tvNameLine(List<String[]> tvs) {
+        return tvs.size() == 1 ? tvs.get(0)[1] : "";
+    }
+
+    private void send(String action) {
+        startService(new Intent(this, CameraService.class).setAction(action));
+        headline.postDelayed(this::refresh, 300);
+    }
+
+    private void askCast(String tvId) {
+        pendingTv = tvId;
+        startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), REQ_CAST);
+    }
+
+    private void pairDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Pair a TV")
+                .setMessage("On the TV, open Phone camera in Tazama. It shows a QR code.")
+                .setPositiveButton("Scan TV code", (d, w) -> scan())
+                .setNeutralButton("Enter code", (d, w) -> enterCode())
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void scan() {

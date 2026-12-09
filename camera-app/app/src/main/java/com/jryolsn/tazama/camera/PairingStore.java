@@ -51,7 +51,7 @@ final class PairingStore {
     synchronized void remove(String tvId) {
         Set<String> ids = new HashSet<>(prefs.getStringSet("ids", new HashSet<>()));
         ids.remove(tvId);
-        prefs.edit().putStringSet("ids", ids).remove("key." + tvId).remove("name." + tvId).apply();
+        prefs.edit().putStringSet("ids", ids).remove("key." + tvId).remove("name." + tvId).remove("addr." + tvId).apply();
     }
 
     /** id, name pairs. */
@@ -61,6 +61,15 @@ final class PairingStore {
             out.add(new String[]{id, prefs.getString("name." + id, "TV")});
         }
         return out;
+    }
+
+    /** Last address the TV answered on, tried first so a sleeping TV need not answer mDNS. */
+    String lastAddress(String tvId) {
+        return prefs.getString("addr." + tvId, null);
+    }
+
+    void saveAddress(String tvId, String hostPort) {
+        prefs.edit().putString("addr." + tvId, hostPort).apply();
     }
 
     void setPendingCode(String code) {

@@ -44,6 +44,7 @@
     <!-- Screen dimming: dark layer over all apps -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- VPN guard: ends an app that needs VPN once it is behind the VPN screen. -->
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- VPN guard: optional, granted over adb, to see which apps the VPN covers. -->
@@ -132,6 +133,8 @@
             android:launchMode="singleTask"
             android:taskAffinity=".phonecamera"
             android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:screenOrientation="landscape"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">

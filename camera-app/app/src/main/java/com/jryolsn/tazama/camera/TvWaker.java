@@ -13,10 +13,19 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Finds a paired TV on the network and asks it to open Phone camera. */
+/**
+ * Asks a paired TV to wake up and open Phone camera. Tries the TV's last known address first (a sleeping TV may
+ * not answer mDNS quickly), then searches the network, and keeps retrying both until the TV answers or time runs out.
+ */
 final class TvWaker {
     private static final String TAG = "TazamaLink";
     private static final String TV_SERVICE = "_tazamatv._tcp";
+    private static final long TIMEOUT_MS = 20_000;
+    private static final long RETRY_MS = 2_500;
+
+    private static final int OK = 0;
+    private static final int DENIED = 1;
+    private static final int UNREACHABLE = -1;
 
     interface Result {
         void done(boolean ok, String message);
@@ -33,16 +42,46 @@ final class TvWaker {
         java.util.function.BiConsumer<Boolean, String> end = (ok, msg) -> {
             if (!finished.compareAndSet(false, true)) return;
             try {
-                nsd.stopServiceDiscovery(listener[0]);
+                if (listener[0] != null) nsd.stopServiceDiscovery(listener[0]);
             } catch (Exception ignored) {
             }
             main.post(() -> result.done(ok, msg));
         };
+        java.util.function.BiConsumer<String, Integer> attempt = (host, port) -> {
+            if (finished.get()) return;
+            int r = send(store, tvId, host, port);
+            if (r == OK) {
+                store.saveAddress(tvId, host + ":" + port);
+                end.accept(true, "Opening on the TV");
+            } else if (r == DENIED) {
+                end.accept(false, "The TV did not accept it. Pair again.");
+            }
+        };
+
+        // Known address: retry until the TV answers, mDNS finds it, or time runs out.
+        String last = store.lastAddress(tvId);
+        if (last != null && last.lastIndexOf(':') > 0) {
+            String host = last.substring(0, last.lastIndexOf(':'));
+            int port = Integer.parseInt(last.substring(last.lastIndexOf(':') + 1));
+            new Thread(() -> {
+                long until = System.currentTimeMillis() + TIMEOUT_MS;
+                while (!finished.get() && System.currentTimeMillis() < until) {
+                    attempt.accept(host, port);
+                    if (finished.get()) return;
+                    try {
+                        Thread.sleep(RETRY_MS);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }, "TazamaWakeDirect").start();
+        }
+
         String wanted = "TazamaTV-" + tvId;
         listener[0] = new NsdManager.DiscoveryListener() {
             @Override
             public void onStartDiscoveryFailed(String t, int e) {
-                end.accept(false, "Could not search the network.");
+                Log.w(TAG, "discovery failed " + e);
             }
 
             @Override
@@ -63,34 +102,35 @@ final class TvWaker {
 
             @Override
             public void onServiceFound(NsdServiceInfo info) {
-                if (!wanted.equals(info.getServiceName())) return;
+                if (finished.get() || !wanted.equals(info.getServiceName())) return;
                 nsd.resolveService(info, new NsdManager.ResolveListener() {
                     @Override
                     public void onResolveFailed(NsdServiceInfo i, int e) {
-                        end.accept(false, "Could not reach the TV.");
+                        Log.i(TAG, "resolve failed " + e);
                     }
 
                     @Override
                     public void onServiceResolved(NsdServiceInfo i) {
-                        new Thread(() -> {
-                            boolean ok = send(store, tvId, i.getHost().getHostAddress(), i.getPort());
-                            end.accept(ok, ok ? "Opening on the TV" : "The TV did not accept it.");
-                        }, "TazamaWake").start();
+                        String host = i.getHost().getHostAddress();
+                        new Thread(() -> attempt.accept(host, i.getPort()), "TazamaWake").start();
                     }
                 });
             }
         };
-        nsd.discoverServices(TV_SERVICE, NsdManager.PROTOCOL_DNS_SD, listener[0]);
+        try {
+            nsd.discoverServices(TV_SERVICE, NsdManager.PROTOCOL_DNS_SD, listener[0]);
+        } catch (Exception e) {
+            Log.w(TAG, "discovery failed", e);
+        }
         main.postDelayed(() -> end.accept(false,
-                "Could not find the TV. Is it on, on the same Wi-Fi, and showing the Tazama home screen once since it started?"),
-                10_000);
+                "Could not reach the TV. Is it plugged in and on the same Wi-Fi?"), TIMEOUT_MS);
     }
 
-    private static boolean send(PairingStore store, String tvId, String host, int port) {
+    private static int send(PairingStore store, String tvId, String host, int port) {
         byte[] key = store.keyFor(tvId);
-        if (key == null) return false;
+        if (key == null) return DENIED;
         try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(host, port), 4000);
+            s.connect(new InetSocketAddress(host, port), 2000);
             s.setSoTimeout(5000);
             DataInputStream in = new DataInputStream(s.getInputStream());
             DataOutputStream out = new DataOutputStream(s.getOutputStream());
@@ -101,10 +141,10 @@ final class TvWaker {
             out.writeUTF(store.phoneId());
             out.write(Protocol.mac(key, nonce, tvId));
             out.flush();
-            return in.readUnsignedByte() == 0;
+            return in.readUnsignedByte() == 0 ? OK : DENIED;
         } catch (Exception e) {
-            Log.w(TAG, "wake failed", e);
-            return false;
+            Log.i(TAG, "wake attempt to " + host + " failed: " + e.getMessage());
+            return UNREACHABLE;
         }
     }
 }
