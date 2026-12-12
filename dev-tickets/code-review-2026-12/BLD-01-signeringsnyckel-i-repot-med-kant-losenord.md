@@ -1,7 +1,7 @@
 # BLD-01: Signeringsnyckeln ligger i repot med lösenordet `android`
 
 > Skapad: 2026-12-10
-> Status: **WAITING** (kod klar i PR #37; Jerry kör `tools/signing/create-release-key.sh` en gång)
+> Status: **WAITING** (kod klar i PR #37; repo-ägaren kör `tools/signing/create-release-key.sh` en gång)
 > Allvarlighet: **high**
 > Område: Build/CI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
