@@ -10,7 +10,7 @@ how to work in this repo: `AGENT.md`.
   (`v*` / `link-v*`), Link only when `camera-app/` changed. Every device needs Obtainium filters from
   `docs/releases.md`. A `check` job (analyze + test) gates releases; publish is serialized, re-runnable and never
   lets an older run become newest. DB migrations v1-v10 are now tested (fixed v1 upgrade crash), the database opens
-  in a background isolate. CI builds only armeabi-v7a.
+  in a background isolate. CI no longer builds the unused universal APK.
 - Signing (2026-12-12): CI adds a private key (GitHub secrets) on top of the public sideload key via a v3 lineage,
   so devices update in place and then reject the old key. Owner runs `tools/signing/create-release-key.sh` once;
   rollout steps in `docs/signing.md`. Actions pinned by SHA, only `publish` has write access.
