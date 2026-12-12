@@ -1,7 +1,7 @@
 # AND-02: En webbgenväg utan "behåll data" loggar ut alla andra webbgenvägar
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #34, ej testad på TV)
 > Allvarlighet: **high**
 > Område: TV-app native
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

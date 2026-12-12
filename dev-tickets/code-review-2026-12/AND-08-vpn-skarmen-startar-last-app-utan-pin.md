@@ -1,7 +1,7 @@
 # AND-08: VPN-skärmen startar en låst app utan att fråga efter PIN
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #34, ej testad på TV)
 > Allvarlighet: **medium**
 > Område: TV-app native
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

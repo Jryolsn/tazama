@@ -30,8 +30,8 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 
 | Done | ID | Title | Area |
 | --- | --- | --- | --- |
-| [ ] | [AND-01](AND-01-watch-next-intent-omdirigering.md) | Watch Next-länkar startas osanerade med Tazamas identitet (intent-omdirigering) | TV-app native |
-| [ ] | [AND-02](AND-02-webbgenvag-rensar-alla-inloggningar.md) | En webbgenväg utan "behåll data" loggar ut alla andra webbgenvägar | TV-app native |
+| [x] | [AND-01](AND-01-watch-next-intent-omdirigering.md) | Watch Next-länkar startas osanerade med Tazamas identitet (intent-omdirigering) | TV-app native |
+| [x] | [AND-02](AND-02-webbgenvag-rensar-alla-inloggningar.md) | En webbgenväg utan "behåll data" loggar ut alla andra webbgenvägar | TV-app native |
 | [ ] | [BLD-01](BLD-01-signeringsnyckel-i-repot-med-kant-losenord.md) | Signeringsnyckeln ligger i repot med lösenordet `android` | Build/CI |
 | [ ] | [CORE-01](CORE-01-hidden-app-reappears-unhide-lost.md) | Dold app dyker upp igen efter uppdatering, och "visa" fungerar inte förrän omstart | Flutter-kärna |
 | [x] | [CORE-03](CORE-03-bakgrund-byggs-om-och-video-startar-om.md) | Bakgrunden byggs om i onödan – videobakgrund startar om varje minut och vid varje inställningsändring | Flutter-kärna |
@@ -46,12 +46,12 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 
 | Done | ID | Title | Area |
 | --- | --- | --- | --- |
-| [ ] | [AND-03](AND-03-hall-back-i-webbgenvag-oppnar-snabbpanel.md) | "Håll Back för att stänga" i webbgenvägar fungerar inte när tillgänglighetstjänsten är på | TV-app native |
+| [x] | [AND-03](AND-03-hall-back-i-webbgenvag-oppnar-snabbpanel.md) | "Håll Back för att stänga" i webbgenvägar fungerar inte när tillgänglighetstjänsten är på | TV-app native |
 | [ ] | [AND-04](AND-04-tangentloggning-avslojar-pin.md) | Alla fjärrkontrollstryck loggas i release, så PIN/mönster kan läsas ur logcat | TV-app native |
 | [ ] | [AND-05](AND-05-metodkanal-blockerar-huvudtraden.md) | Metodkanalen gör tung I/O och bildkodning på huvudtråden (ANR-risk) | TV-app native |
 | [ ] | [AND-06](AND-06-vpnvakt-dumpsys-pa-huvudtraden.md) | VPN-vakten kör dumpsys, fil-I/O och sleep på huvudtråden vid varje fönsterbyte | TV-app native |
 | [ ] | [AND-07](AND-07-pin-skydd-backup-och-forsoksgrans.md) | App-låsets PIN är svagt skyddad: säkerhetskopieras, snabb hash och försöksgräns som nollställs | TV-app native |
-| [ ] | [AND-08](AND-08-vpn-skarmen-startar-last-app-utan-pin.md) | VPN-skärmen startar en låst app utan att fråga efter PIN | TV-app native |
+| [x] | [AND-08](AND-08-vpn-skarmen-startar-last-app-utan-pin.md) | VPN-skärmen startar en låst app utan att fråga efter PIN | TV-app native |
 | [ ] | [BLD-02](BLD-02-obtainium-tv-och-link-i-samma-release.md) | TV- och Link-APK i samma release: Obtainium kan välja fel fil | Build/CI |
 | [ ] | [BLD-03](BLD-03-versionskod-och-releasekorning-kapplopning.md) | versionCode via run_number och släpp-race mellan dev och main | Build/CI |
 | [ ] | [BLD-04](BLD-04-ci-kor-inga-tester-och-migreringstester-hoppas-over.md) | CI kör varken analys eller tester; migreringstester skippade | Build/CI |

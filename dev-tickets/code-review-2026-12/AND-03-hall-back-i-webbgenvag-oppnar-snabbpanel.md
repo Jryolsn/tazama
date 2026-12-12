@@ -1,7 +1,7 @@
 # AND-03: "Håll Back för att stänga" i webbgenvägar fungerar inte när tillgänglighetstjänsten är på
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #34, ej testad på TV)
 > Allvarlighet: **medium**
 > Område: TV-app native
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
