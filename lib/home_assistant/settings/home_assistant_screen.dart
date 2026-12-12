@@ -7,6 +7,7 @@ import 'package:flauncher/widgets/rounded_switch_list_tile.dart';
 import 'package:flauncher/widgets/settings/focusable_settings_tile.dart';
 import 'package:flauncher/widgets/settings/settings_theme.dart';
 import 'package:flauncher/widgets/tv_text_prompt.dart';
+import 'package:flauncher/media_panel/stream_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -417,7 +418,9 @@ class _CamerasSection extends StatelessWidget {
                 initial: ha.rtspUrlOf(camera.entityId) ?? '',
                 kind: TvTextKind.url,
                 help: 'e.g. rtsp://user:password@192.168.1.20:554/stream2. Leave empty to go through Home Assistant.');
-            if (value != null) await ha.setRtspUrl(camera.entityId, value);
+            if (value != null && !await ha.setRtspUrl(camera.entityId, value) && context.mounted) {
+              await showBadStreamUrl(context);
+            }
           },
         ),
       if (cameras.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text('No cameras in Home Assistant.', style: small)),

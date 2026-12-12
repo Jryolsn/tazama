@@ -48,7 +48,7 @@ void main() {
   test('cameras keep their stream, order and names', () async {
     final secure = _MemorySecureStorage();
     final service = await _service({}, secure);
-    final door = await service.addCamera('Door', '192.168.1.20:554/stream2');
+    final door = (await service.addCamera('Door', '192.168.1.20:554/stream2'))!;
     await service.addHomeAssistant();
     await service.addHomeAssistant();
     expect(service.cards.length, 2);
