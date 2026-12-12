@@ -26,6 +26,7 @@
   "launcherSections": "分区",
   "layout": "布局",
   "loading": "加载中",
+  "loadingAppsFailed": "无法加载应用，正在重试…",
   "manual": "手动",
   "modifySection": "修改分区",
   "name": "名称",

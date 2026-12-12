@@ -89,6 +89,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get loading => '加载中';
 
   @override
+  String get loadingAppsFailed => '无法加载应用，正在重试…';
+
+  @override
   String get manual => '手动';
 
   @override

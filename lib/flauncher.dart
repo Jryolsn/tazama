@@ -151,16 +151,16 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
           Scaffold(
             backgroundColor: Colors.transparent,
             appBar: FocusAwareAppBar(key: _appBarKey),
-            body: Selector<AppsService, bool>(
-              selector: (_, appsService) => appsService.initialized,
-              builder: (context, initialized, _) => initialized
+            body: Selector<AppsService, (bool, bool)>(
+              selector: (_, appsService) => (appsService.initialized, appsService.initError != null),
+              builder: (context, state, _) => state.$1
                   ? Column(
                       children: [
                         Expanded(child: Desktop(key: _desktopKey)),
                         Taskbar(onUpFromTop: (rect) => _desktopKey.currentState?.focusFromBelow(rect) ?? false),
                       ],
                     )
-                  : _emptyState(context),
+                  : _emptyState(context, failed: state.$2),
             ),
           ),
         ],
@@ -196,7 +196,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     }
   }
 
-  Widget _emptyState(BuildContext context) {
+  Widget _emptyState(BuildContext context, {bool failed = false}) {
     final localizations = AppLocalizations.of(context)!;
     return Center(
       child: Column(
@@ -205,6 +205,10 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
           const CircularProgressIndicator(),
           const SizedBox(height: 16),
           Text(localizations.loading, style: Theme.of(context).textTheme.titleLarge),
+          if (failed) ...[
+            const SizedBox(height: 8),
+            Text(localizations.loadingAppsFailed, style: Theme.of(context).textTheme.bodyMedium),
+          ],
         ],
       ),
     );
