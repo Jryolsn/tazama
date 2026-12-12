@@ -7,13 +7,17 @@ import android.content.SharedPreferences;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.security.spec.KeySpec;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+
 /**
- * App lock state: which apps are locked, the PIN (salted SHA-256, never stored in clear), and which locked
+ * App lock state: which apps are locked, the PIN (salted PBKDF2, never stored in clear), and which locked
  * app is open right now after its PIN was entered.
  */
 final class AppLockStore {
@@ -24,6 +28,18 @@ final class AppLockStore {
     private static final String KEY_RELOCK = "relock_minutes";
     private static final String KEY_TYPE = "lock_type";
     private static final String KEY_LENGTH = "secret_length";
+    /** Hash format: absent = legacy single SHA-256, 2 = PBKDF2. */
+    private static final String KEY_HASH_VERSION = "pin_hash_v";
+    private static final String KEY_FAILED = "failed_tries";
+    private static final String KEY_BLOCKED_UNTIL = "blocked_until";
+    private static final String KEY_LOCKOUTS = "lockouts";
+
+    private static final int HASH_V_PBKDF2 = 2;
+    private static final int PBKDF2_ITERATIONS = 50_000;
+    /** Wrong tries before a pause. */
+    static final int MAX_TRIES = 5;
+    /** Pause after each run of wrong tries, growing; the last one repeats. */
+    private static final long[] LOCKOUT_MS = {30_000, 60_000, 5 * 60_000, 15 * 60_000};
 
     /** The secret is four digits. */
     static final String TYPE_PIN = "pin";
@@ -110,7 +126,8 @@ final class AppLockStore {
         String saltHex = hex(salt);
         prefs(context).edit()
                 .putString(KEY_PIN_SALT, saltHex)
-                .putString(KEY_PIN_HASH, hash(saltHex, pin))
+                .putString(KEY_PIN_HASH, pbkdf2(saltHex, pin))
+                .putInt(KEY_HASH_VERSION, HASH_V_PBKDF2)
                 .putString(KEY_TYPE, type)
                 .putInt(KEY_LENGTH, pin.length())
                 .apply();
@@ -123,8 +140,52 @@ final class AppLockStore {
         SharedPreferences p = prefs(context);
         String salt = p.getString(KEY_PIN_SALT, null);
         String expected = p.getString(KEY_PIN_HASH, null);
-        return salt != null && expected != null && MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8), hash(salt, pin).getBytes(StandardCharsets.UTF_8));
+        if (salt == null || expected == null) return false;
+        boolean legacy = p.getInt(KEY_HASH_VERSION, 1) != HASH_V_PBKDF2;
+        String actual = legacy ? sha256(salt, pin) : pbkdf2(salt, pin);
+        boolean ok = MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8), actual.getBytes(StandardCharsets.UTF_8));
+        if (ok && legacy) {
+            // Upgrade the stored hash now that the PIN is known.
+            p.edit().putString(KEY_PIN_HASH, pbkdf2(salt, pin)).putInt(KEY_HASH_VERSION, HASH_V_PBKDF2).apply();
+        }
+        return ok;
+    }
+
+    /** Milliseconds left of the pause after too many wrong tries, or 0. Survives process death. */
+    static long blockedForMs(Context context) {
+        SharedPreferences p = prefs(context);
+        long until = p.getLong(KEY_BLOCKED_UNTIL, 0);
+        long left = until - System.currentTimeMillis();
+        long max = LOCKOUT_MS[LOCKOUT_MS.length - 1];
+        if (left > max) {
+            // The clock was moved back: do not lock out for longer than the longest pause.
+            p.edit().putLong(KEY_BLOCKED_UNTIL, System.currentTimeMillis() + max).apply();
+            return max;
+        }
+        return Math.max(0, left);
+    }
+
+    /** Counts a wrong secret. Returns the pause that starts now, or 0 if there are tries left. */
+    static long recordFailure(Context context) {
+        SharedPreferences p = prefs(context);
+        int tries = p.getInt(KEY_FAILED, 0) + 1;
+        if (tries < MAX_TRIES) {
+            p.edit().putInt(KEY_FAILED, tries).commit();
+            return 0;
+        }
+        int lockouts = p.getInt(KEY_LOCKOUTS, 0);
+        long wait = LOCKOUT_MS[Math.min(lockouts, LOCKOUT_MS.length - 1)];
+        p.edit()
+                .putInt(KEY_FAILED, 0)
+                .putInt(KEY_LOCKOUTS, lockouts + 1)
+                .putLong(KEY_BLOCKED_UNTIL, System.currentTimeMillis() + wait)
+                .commit();
+        return wait;
+    }
+
+    static void clearFailures(Context context) {
+        prefs(context).edit().remove(KEY_FAILED).remove(KEY_LOCKOUTS).remove(KEY_BLOCKED_UNTIL).apply();
     }
 
     /** True if this locked app may show now, because its PIN was entered and that is still valid. */
@@ -154,7 +215,18 @@ final class AppLockStore {
         unlocked.clear();
     }
 
-    private static String hash(String salt, String pin) {
+    private static String pbkdf2(String salt, String pin) {
+        try {
+            KeySpec spec = new PBEKeySpec(pin.toCharArray(), salt.getBytes(StandardCharsets.UTF_8),
+                    PBKDF2_ITERATIONS, 256);
+            return hex(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Legacy format, only read to migrate existing PINs. */
+    private static String sha256(String salt, String pin) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return hex(digest.digest((salt + ":" + pin).getBytes(StandardCharsets.UTF_8)));
