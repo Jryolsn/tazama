@@ -18,6 +18,7 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.OrientationEventListener;
 
@@ -60,6 +61,8 @@ public class CameraService extends Service {
     static final String ACTION_PAIRING = "com.jryolsn.tazama.camera.PAIRING";
     /** Whole handshake must finish within this, however slowly the other side sends. */
     private static final long HANDSHAKE_MS = 5000;
+    /** Once a TV has pinged, this much silence means it is gone (it pings every 3 s, PROTOCOL.md). */
+    private static final long PING_TIMEOUT_MS = 10_000;
 
     static volatile boolean running;
     static volatile String status = "";
@@ -74,11 +77,12 @@ public class CameraService extends Service {
     static volatile String pairingNotice = "";
 
     private PairingStore store;
-    private ServerSocket server;
+    private volatile ServerSocket server;
     private Thread acceptThread;
     private NsdManager nsd;
     private NsdManager.RegistrationListener registration;
     private boolean advertisedPairing;
+    private boolean castForeground; // main thread
     private ThreadPoolExecutor handshakes;
     private ScheduledExecutorService deadlines;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -182,23 +186,11 @@ public class CameraService extends Service {
         current = null;
         if (c != null) c.close();
         main.removeCallbacksAndMessages(null);
-        synchronized (this) {
-            if (registration != null && nsd != null) {
-                try {
-                    nsd.unregisterService(registration);
-                } catch (Exception ignored) {
-                }
-                registration = null;
-            }
-        }
+        unregisterNsd();
         if (handshakes != null) handshakes.shutdownNow();
         if (deadlines != null) deadlines.shutdownNow();
-        if (server != null) {
-            try {
-                server.close();
-            } catch (IOException ignored) {
-            }
-        }
+        closeQuietly(server);
+        if (acceptThread != null) acceptThread.interrupt();
         if (orientation != null) orientation.disable();
         if (cameraHandler != null) {
             CameraStreamer s = streamer;
@@ -258,30 +250,62 @@ public class CameraService extends Service {
         if (l != null) new Handler(Looper.getMainLooper()).post(l);
     }
 
+    /** Binds, advertises and accepts; after a network error it binds again with a growing delay. */
     private void acceptLoop() {
-        try {
-            server = new ServerSocket();
-            server.setReuseAddress(true);
+        long backoff = 2000;
+        boolean failed = false;
+        while (running) {
+            ServerSocket srv = null;
             try {
-                server.bind(new InetSocketAddress(Protocol.PORT));
-            } catch (IOException e) {
-                server.bind(new InetSocketAddress(0));
-            }
-            updateNsd();
-            while (running) {
-                Socket s = server.accept();
+                srv = new ServerSocket();
+                srv.setReuseAddress(true);
                 try {
-                    handshakes.execute(() -> handle(s));
-                } catch (RejectedExecutionException e) {
-                    closeQuietly(s);
+                    srv.bind(new InetSocketAddress(Protocol.PORT));
+                } catch (IOException e) {
+                    srv.bind(new InetSocketAddress(0));
                 }
+                server = srv;
+                // onDestroy may have run before server was set; it cannot close this socket then.
+                if (!running) return;
+                updateNsd();
+                if (failed && !tvConnected) setStatus("Ready for the TV");
+                failed = false;
+                while (running) {
+                    Socket s = srv.accept();
+                    backoff = 2000;
+                    try {
+                        handshakes.execute(() -> handle(s));
+                    } catch (RejectedExecutionException e) {
+                        closeQuietly(s);
+                    }
+                }
+            } catch (IOException e) {
+                if (running) {
+                    Log.w(TAG, "server stopped", e);
+                    failed = true;
+                    setStatus("Network error: " + e.getMessage() + ". Retrying…");
+                }
+            } finally {
+                closeQuietly(srv);
+                unregisterNsd();
             }
-        } catch (IOException e) {
-            if (running) {
-                Log.w(TAG, "server stopped", e);
-                setStatus("Network error: " + e.getMessage());
+            try {
+                Thread.sleep(backoff);
+            } catch (InterruptedException e) {
+                return;
             }
+            backoff = Math.min(backoff * 2, 30_000);
         }
+    }
+
+    private synchronized void unregisterNsd() {
+        main.removeCallbacks(nsdExpiry);
+        if (registration == null || nsd == null) return;
+        try {
+            nsd.unregisterService(registration);
+        } catch (Exception ignored) {
+        }
+        registration = null;
     }
 
     /** (Re)advertises the service; TXT pair=1 while a typed code waits, so only then does the TV try code pairing. */
@@ -446,7 +470,8 @@ public class CameraService extends Service {
         if (l != null) main.post(l);
     }
 
-    private static void closeQuietly(Socket s) {
+    private static void closeQuietly(java.io.Closeable s) {
+        if (s == null) return;
         try {
             s.close();
         } catch (IOException ignored) {
@@ -456,10 +481,19 @@ public class CameraService extends Service {
     private void serve(Connection c) {
         Socket socket = c.socket;
         DataInputStream in = c.in;
+        ScheduledFuture<?> watchdog = null;
         try {
             Connection old = current;
             current = c;
-            if (old != null) old.close();
+            if (old != null) {
+                old.close();
+                // The old reader skips cleanup once it is no longer current; stop its sources here, before
+                // this TV's START (same serial handler).
+                cameraHandler.post(() -> {
+                    stopSources(old);
+                    wantStream = false;
+                });
+            }
             wakeLock.acquire(6 * 60 * 60 * 1000L);
             wifiLock.acquire();
             tvConnected = true;
@@ -482,11 +516,17 @@ public class CameraService extends Service {
                         wantStream = true;
                         applySource();
                     });
+                } else if (type == Protocol.T_PING) {
+                    // Only TVs that ping get the timeout, so an older TV is not dropped while paused.
+                    if (c.lastPing == 0) watchdog = startWatchdog(c);
+                    c.lastPing = SystemClock.elapsedRealtime();
+                    c.send(Protocol.P_PONG, new byte[0]);
                 }
             }
         } catch (IOException e) {
             Log.i(TAG, "client gone: " + e.getMessage());
         } finally {
+            if (watchdog != null) watchdog.cancel(false);
             try {
                 socket.close();
             } catch (IOException ignored) {
@@ -503,6 +543,20 @@ public class CameraService extends Service {
                 releaseLocks();
                 if (running) setStatus("Ready for the TV");
             }
+        }
+    }
+
+    /**
+     * Closes the connection when the TV stops pinging. A closed socket also frees a video write that blocks
+     * on a full send buffer, which a read timeout alone would not.
+     */
+    private ScheduledFuture<?> startWatchdog(Connection c) {
+        try {
+            return deadlines.scheduleWithFixedDelay(() -> {
+                if (SystemClock.elapsedRealtime() - c.lastPing > PING_TIMEOUT_MS) c.close();
+            }, PING_TIMEOUT_MS, 1000, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            return null;
         }
     }
 
@@ -543,6 +597,7 @@ public class CameraService extends Service {
             // Must declare the projection type before the token is used.
             startForeground(1, notification("Casting the screen"),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            castForeground = true;
             MediaProjection projection = getSystemService(MediaProjectionManager.class)
                     .getMediaProjection(resultCode, data);
             cameraHandler.post(() -> {
@@ -576,6 +631,7 @@ public class CameraService extends Service {
         screen = null;
         paused = false;
         applySource();
+        dropProjectionType();
         setStatus(tvConnected ? "Streaming the camera" : "Waking the TV…");
     }
 
@@ -588,7 +644,21 @@ public class CameraService extends Service {
         screen = null;
         paused = true;
         applySource();
+        dropProjectionType();
         setStatus(tvConnected ? "Casting stopped" : "Ready for the TV");
+    }
+
+    /** Once the projection is released, declare only the camera type again. */
+    private void dropProjectionType() {
+        main.post(() -> {
+            if (!castForeground || casting || !running) return;
+            castForeground = false;
+            try {
+                startForeground(1, notification(status), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "cannot drop the projection type", e);
+            }
+        });
     }
 
     private void releaseLocks() {
@@ -603,6 +673,8 @@ public class CameraService extends Service {
         private final DataOutputStream out;
         final String tvName;
         private byte[] scratch = new byte[256 * 1024];
+        /** elapsedRealtime of the last ping; 0 until the TV pings (older TVs never do). */
+        volatile long lastPing;
 
         Connection(Socket socket, DataInputStream in, DataOutputStream out, String tvName) {
             this.socket = socket;
