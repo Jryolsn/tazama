@@ -77,6 +77,7 @@ class WallpaperService extends ChangeNotifier {
       _settingsService.unsplashSlideshowEnabled && _slideshowFile != null ? _settingsService.unsplashAuthor : null;
 
   ImageProvider? _wallpaper;
+  String? _activeVideoPath;
   int get wallpaperRevision => _wallpaperRevision;
 
   ImageProvider? get wallpaper => _wallpaper;
@@ -102,11 +103,12 @@ class WallpaperService extends ChangeNotifier {
   (bool, int) get _slideshowConfig =>
       (_settingsService.unsplashSlideshowEnabled, _settingsService.unsplashIntervalMinutes);
 
-  (bool, int, List<String>, String) _lastRedditConfig = (false, 0, [], '');
-  (bool, int, List<String>, String) get _redditConfig => (
+  // Subreddits joined to a string: records compare lists by identity, and prefs return a new list each read.
+  (bool, int, String, String) _lastRedditConfig = (false, 0, '', '');
+  (bool, int, String, String) get _redditConfig => (
     _settingsService.redditWallpaperEnabled,
     _settingsService.redditIntervalMinutes,
-    _settingsService.redditSubreddits,
+    _settingsService.redditSubreddits.join('\n'),
     _settingsService.redditSort,
   );
 
@@ -120,7 +122,7 @@ class WallpaperService extends ChangeNotifier {
     if (_initialized && _slideshowConfig != _lastSlideshowConfig) {
       _lastSlideshowConfig = _slideshowConfig;
       _updateSlideshowState();
-      _updateWallpaper(force: true);
+      _updateWallpaper();
     }
     if (_initialized && _redditConfig != _lastRedditConfig) {
       _lastRedditConfig = _redditConfig;
@@ -132,7 +134,7 @@ class WallpaperService extends ChangeNotifier {
       } else {
         _updateRedditState();
       }
-      _updateWallpaper(force: true);
+      _updateWallpaper();
     }
   }
 
@@ -292,8 +294,10 @@ class WallpaperService extends ChangeNotifier {
       newWallpaper = FileImage(_wallpaperFile);
     }
 
-    if (_wallpaper != newWallpaper || videoFile != null || force) {
+    // A video wallpaper is only remounted when the active file changes, not on every timer tick.
+    if (_wallpaper != newWallpaper || videoFile?.path != _activeVideoPath || force) {
       _wallpaper = newWallpaper;
+      _activeVideoPath = videoFile?.path;
       _wallpaperRevision++;
       notifyListeners();
     }
