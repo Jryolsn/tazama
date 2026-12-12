@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:flauncher/media_panel/stream_url.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum HaConnectionState { notConfigured, checking, connected, unauthorized, unreachable }
@@ -136,17 +137,21 @@ class HomeAssistantService extends ChangeNotifier {
   /// itself instead of going through Home Assistant. Kept encrypted, since it holds a password.
   String? rtspUrlOf(String entityId) => _rtsp[entityId];
 
-  Future<void> setRtspUrl(String entityId, String? value) async {
+  /// False when [value] is not a usable stream address; empty removes it.
+  Future<bool> setRtspUrl(String entityId, String? value) async {
     final map = {..._rtsp};
     final trimmed = value?.trim() ?? '';
     if (trimmed.isEmpty) {
       map.remove(entityId);
     } else {
-      map[entityId] = trimmed.contains('://') ? trimmed : 'rtsp://$trimmed';
+      final clean = cleanStreamUrl(trimmed);
+      if (clean == null) return false;
+      map[entityId] = clean;
     }
     _rtsp = map;
     await _secure.write(key: _rtspKey, value: jsonEncode(map));
     notifyListeners();
+    return true;
   }
 
   Future<void> _loadSecrets() async {
@@ -167,6 +172,14 @@ class HomeAssistantService extends ChangeNotifier {
   Future<void> refreshConfig() async {
     await _prefs.reload();
     await _loadSecrets();
+  }
+
+  /// For the media panel opening: re-reads settings without waiting on the server, then checks
+  /// the connection in the background (the panel shows "not answering" itself if needed).
+  Future<void> reloadForPanel() async {
+    await refreshConfig();
+    notifyListeners();
+    if (isConfigured) unawaited(testConnection());
   }
 
   /// Picks up changes made by the other engine (launcher or panel).

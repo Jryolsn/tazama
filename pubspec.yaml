@@ -40,6 +40,7 @@ dev_dependencies:
   shared_preferences_platform_interface: any
   path_provider_platform_interface: any
   plugin_platform_interface: any
+  video_player_platform_interface: any
   package_info_plus_platform_interface: any
   flutter_launcher_icons: ^0.13.1
 
