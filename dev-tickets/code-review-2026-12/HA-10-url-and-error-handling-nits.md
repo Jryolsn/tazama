@@ -1,7 +1,7 @@
 # HA-10: Småfel i URL-hantering och felvisning för Home Assistant
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #47)
 > Allvarlighet: **low**
 > Område: Home Assistant/mediapanel
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

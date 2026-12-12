@@ -1,7 +1,7 @@
 # AND-07: App-låsets PIN är svagt skyddad: säkerhetskopieras, snabb hash och försöksgräns som nollställs
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #47, kontrollera PIN-tid och gammal PIN på TV)
 > Allvarlighet: **medium**
 > Område: TV-app native
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

@@ -1,7 +1,7 @@
 # HA-09: HA-token kopieras i klartext till WebView-lagringen, raderas aldrig och följer med i backup
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #47)
 > Allvarlighet: **medium**
 > Område: Home Assistant/mediapanel
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
