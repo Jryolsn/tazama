@@ -15,7 +15,7 @@ android {
     }
 
     signingConfigs {
-        // Same fixed, non-secret sideload key as the TV app.
+        // Old public sideload key, as in the TV app; CI adds the private key (docs/signing.md).
         sideload {
             storeFile file("../../android/app/sideload.keystore")
             storePassword "android"

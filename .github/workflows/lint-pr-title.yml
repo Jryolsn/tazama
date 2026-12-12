@@ -1,5 +1,6 @@
 name: "Lint PR Title"
 
+# pull_request_target runs with the base branch token and secrets: never check out PR code here.
 on:
   pull_request_target:
     types:
@@ -16,7 +17,7 @@ jobs:
     name: Validate PR title
     runs-on: ubuntu-latest
     steps:
-      - uses: amannn/action-semantic-pull-request@v5
+      - uses: amannn/action-semantic-pull-request@e32d7e603df1aa1ba07e981f2a23455dee596825 # v5.5.3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

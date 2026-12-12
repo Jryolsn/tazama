@@ -1,11 +1,14 @@
 # Status
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-12-12_
 
 Project state at a glance. Work in progress is planned in `dev-tickets/` (map: `dev-tickets/INDEX.md`);
 how to work in this repo: `AGENT.md`.
 
 ## Now
+- Signing (2026-12-12): CI adds a private key (GitHub secrets) on top of the public sideload key via a v3 lineage,
+  so devices update in place and then reject the old key. Owner runs `tools/signing/create-release-key.sh` once;
+  rollout steps in `docs/signing.md`. Actions pinned by SHA, only `publish` has write access.
 - Web shortcuts (2026-11-28): Settings > Web shortcuts adds a website as an app with its own name (package name
   `tazama.web.<id>`, stored as JSON in `web_shortcuts`, merged into the app sync in `AppsService`, site icon fetched
   to `web_icons/`). Opens in `WebShortcutActivity` (own `:web` process and WebView data dir): D-pad pointer, OK clicks,
