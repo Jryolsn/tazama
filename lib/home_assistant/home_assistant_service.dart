@@ -6,13 +6,22 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 enum HaConnectionState { notConfigured, checking, connected, unauthorized, unreachable }
+
+/// Deletes web view local storage and cookies (shared by all web views in the process).
+Future<void> clearHaWebStorage() async {
+  await WebViewController().clearLocalStorage();
+  await WebViewCookieManager().clearCookies();
+}
 
 /// Connection to a Home Assistant server: base URL in preferences, long-lived token in encrypted storage.
 class HomeAssistantService extends ChangeNotifier {
   static const _urlKey = 'home_assistant_url';
   static const _tokenKey = 'home_assistant_token';
+  /// Bumped on every address or token change, so other engines can skip re-reading secure storage.
+  static const configRevKey = 'home_assistant_config_rev';
   static const _entitiesKey = 'home_assistant_entities';
   static const _dashboardKey = 'home_assistant_dashboard';
   static const _aliasesKey = 'home_assistant_aliases';
@@ -40,9 +49,13 @@ class HomeAssistantService extends ChangeNotifier {
   String? _version;
   String? _error;
 
-  HomeAssistantService(this._prefs, {FlutterSecureStorage? secureStorage})
+  /// Wipes the web view's storage, where the dashboard keeps a copy of the token.
+  final Future<void> Function() _clearWebStorage;
+
+  HomeAssistantService(this._prefs, {FlutterSecureStorage? secureStorage, Future<void> Function()? clearWebStorage})
       : _secure = secureStorage ??
-            const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true)) {
+            const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true)),
+        _clearWebStorage = clearWebStorage ?? clearHaWebStorage {
     _load();
   }
 
@@ -152,8 +165,11 @@ class HomeAssistantService extends ChangeNotifier {
   Future<void> _loadSecrets() async {
     try {
       _token = await _secure.read(key: _tokenKey);
-    } catch (_) {
+    } catch (e) {
+      // Typically after a restore to another device: the key that encrypted it is gone.
+      debugPrint('Home Assistant token could not be read: $e');
       _token = null;
+      _error = 'The saved token could not be read. Enter it again.';
     }
     try {
       final raw = await _secure.read(key: _rtspKey);
@@ -185,25 +201,40 @@ class HomeAssistantService extends ChangeNotifier {
   }
 
   /// Accepts "192.168.1.10:8123", "homeassistant.local" or a full URL. A bare host without
-  /// scheme or port gets HA's default port 8123; "http://host" keeps port 80.
+  /// scheme or port gets HA's default port 8123; "http://host" keeps port 80. Any path, query or
+  /// fragment (a pasted browser URL) is dropped, since HA has no path prefix.
+  /// Throws [FormatException] for an address that can't be used.
   static String normalizeUrl(String input) {
     var value = input.trim();
     if (value.isEmpty) return value;
     final bare = !value.contains('://');
     if (bare) value = 'http://$value';
     final explicitPort = RegExp(r'^[a-zA-Z]+://[^/]*:\d+').hasMatch(value);
-    final uri = Uri.parse(value);
-    final result = bare && !explicitPort ? uri.replace(port: 8123) : uri;
-    return result.toString().replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.host.isEmpty || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      throw FormatException('Not a valid address', input);
+    }
+    final port = bare && !explicitPort ? 8123 : (uri.hasPort ? uri.port : null);
+    return Uri(scheme: uri.scheme, host: uri.host, port: port).toString();
   }
 
   Future<void> setUrl(String input) async {
-    final value = normalizeUrl(input);
+    final String value;
+    try {
+      value = normalizeUrl(input);
+    } on FormatException {
+      _state = HaConnectionState.unreachable;
+      _error = 'That address is not valid';
+      notifyListeners();
+      return;
+    }
+    final changed = value != (url ?? '');
     if (value.isEmpty) {
       await _prefs.remove(_urlKey);
     } else {
       await _prefs.setString(_urlKey, value);
     }
+    await _forgetSession(clearWeb: changed);
     await _afterChange();
     // A bare host that doesn't answer on 8123 may run on port 80 (e.g. behind a proxy).
     final trimmed = input.trim();
@@ -219,12 +250,14 @@ class HomeAssistantService extends ChangeNotifier {
 
   Future<void> setToken(String input) async {
     final value = input.trim();
+    final changed = value != (_token ?? '');
     _token = value.isEmpty ? null : value;
     if (_token == null) {
       await _secure.delete(key: _tokenKey);
     } else {
       await _secure.write(key: _tokenKey, value: _token);
     }
+    await _forgetSession(clearWeb: changed);
     await _afterChange();
   }
 
@@ -232,7 +265,21 @@ class HomeAssistantService extends ChangeNotifier {
     _token = null;
     await _secure.delete(key: _tokenKey);
     await _prefs.remove(_urlKey);
+    await _forgetSession(clearWeb: true);
     await _afterChange();
+  }
+
+  /// The connection was edited: tell other engines, and when the old address or token is no longer
+  /// in use, drop the dashboard's copy of it.
+  Future<void> _forgetSession({required bool clearWeb}) async {
+    if (clearWeb) {
+      try {
+        await _clearWebStorage();
+      } catch (e) {
+        debugPrint('Could not clear web view storage: $e');
+      }
+    }
+    await _prefs.setInt(configRevKey, (_prefs.getInt(configRevKey) ?? 0) + 1);
   }
 
   Future<void> _afterChange() async {
@@ -276,14 +323,33 @@ class HomeAssistantService extends ChangeNotifier {
         _state = HaConnectionState.unreachable;
         _error = 'Server answered ${response.statusCode}';
       }
-    } on TimeoutException {
-      _state = HaConnectionState.unreachable;
-      _error = 'No answer from the server';
     } catch (e) {
       _state = HaConnectionState.unreachable;
-      _error = e.toString();
+      _error = describeError(e, url);
     }
     notifyListeners();
+  }
+
+  /// A short text for the settings page instead of a raw exception.
+  static String describeError(Object e, String? url) {
+    final host = Uri.tryParse(url ?? '')?.host ?? '';
+    if (e is TimeoutException) return 'No answer from the server';
+    if (e is HandshakeException || e is TlsException) {
+      return 'The server\'s certificate is not accepted. Try http:// or a trusted certificate.';
+    }
+    if (e is SocketException) {
+      final lookup = e.message.toLowerCase().contains('host lookup') ||
+          (e.osError?.message.toLowerCase().contains('address associated') ?? false);
+      if (lookup) {
+        return host.endsWith('.local')
+            ? "Can't find $host. Try the IP address instead."
+            : "Can't find $host";
+      }
+      return 'Could not connect to the server';
+    }
+    if (e is http.ClientException) return 'Could not connect to the server';
+    if (e is FormatException) return 'The server sent an unexpected answer';
+    return 'Could not connect to the server';
   }
 
   /// All entity states, or null when the server can't be reached.
@@ -384,6 +450,15 @@ class HomeAssistantService extends ChangeNotifier {
       {'type': 'config/entity_registry/list'},
     ]);
     if (results == null) return null;
+    try {
+      return _parseRegistry(results);
+    } catch (e) {
+      debugPrint('Unexpected Home Assistant registry data: $e');
+      return null;
+    }
+  }
+
+  HaRegistry _parseRegistry(List<dynamic> results) {
     final areas = <String, String>{
       for (final a in results[0] as List) (a as Map)['area_id'] as String: a['name'] as String? ?? a['area_id'] as String,
     };

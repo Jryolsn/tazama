@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Secrets (app lock PIN, HA token, WebView storage) stay on the device. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="arc_app_lock.xml" />
+    <exclude domain="sharedpref" path="arc_vpn_guard.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
+    <exclude domain="root" path="app_webview/" />
+</full-backup-content>

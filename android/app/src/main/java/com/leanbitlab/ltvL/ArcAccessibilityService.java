@@ -20,7 +20,6 @@ import java.util.Set;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.view.Gravity;
-import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -437,7 +436,6 @@ public class ArcAccessibilityService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
-        Log.d("ArcKeys", "key " + event.getKeyCode() + " action " + event.getAction() + " repeat " + event.getRepeatCount());
         if (event.getKeyCode() == KeyEvent.KEYCODE_HOME) return onHomeKey(event);
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return onBackKey(event);
         int quickKey = (int) prefs(this).getLong(KEY_QUICK_KEY, KeyEvent.KEYCODE_UNKNOWN);
@@ -566,7 +564,6 @@ public class ArcAccessibilityService extends AccessibilityService {
         if (!replacingLauncher() || !otherHomes.contains(pkg)) return false;
         handler.removeCallbacks(checkStockHome);
         handler.postDelayed(checkStockHome, 250);
-        Log.d("ArcHome", "event " + pkg + "/" + cls);
         return true;
     }
 
@@ -576,7 +573,6 @@ public class ArcAccessibilityService extends AccessibilityService {
         long now = SystemClock.elapsedRealtime();
         if (now - redirectedAt < 1_500) return;
         redirectedAt = now;
-        Log.d("ArcHome", "replacing " + active);
         openArcHome();
     };
 

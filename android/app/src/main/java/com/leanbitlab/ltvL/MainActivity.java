@@ -865,7 +865,6 @@ public class MainActivity extends FlutterActivity {
             android.util.Log.e("MainActivity", "Error querying Watch Next", e);
         }
 
-        android.util.Log.d("MainActivity", "getWatchNextItems: total retrieved = " + items.size() + ", limit = " + limit);
         return items.subList(0, Math.min(items.size(), limit));
     }
 
@@ -892,7 +891,6 @@ public class MainActivity extends FlutterActivity {
     }
 
     private boolean launchWatchNextItem(String packageName, String contentId, String action) {
-        android.util.Log.d("MainActivity", "launchWatchNextItem: packageName=" + packageName + ", contentId=" + contentId + ", action=" + action);
 
         if (packageName == null || packageName.equals(getPackageName())) return false;
         // Locked or VPN-guarded apps go through the normal start so their gate screens come first.
@@ -905,21 +903,17 @@ public class MainActivity extends FlutterActivity {
             try {
                 Intent intent;
                 if (action.startsWith("intent://")) {
-                    android.util.Log.d("MainActivity", "Parsing intent URI: " + action);
                     intent = Intent.parseUri(action, Intent.URI_INTENT_SCHEME);
                 } else if (action.startsWith("content://") || action.startsWith("http://") || action.startsWith("https://")) {
-                    android.util.Log.d("MainActivity", "Creating VIEW intent for URI: " + action);
                     intent = new Intent(Intent.ACTION_VIEW, Uri.parse(action));
                 } else if (action.contains(":")) {
                     try {
-                        android.util.Log.d("MainActivity", "Trying to parse as intent URI: " + action);
                         intent = Intent.parseUri(action, Intent.URI_INTENT_SCHEME);
                     } catch (Exception e) {
-                        android.util.Log.w("MainActivity", "Failed to parse as intent URI, treating as action: " + action);
+                        android.util.Log.w("MainActivity", "Failed to parse as intent URI, treating as action");
                         intent = new Intent(action);
                     }
                 } else {
-                    android.util.Log.d("MainActivity", "Creating intent with action: " + action);
                     intent = new Intent(action);
                 }
 
@@ -929,19 +923,17 @@ public class MainActivity extends FlutterActivity {
                         intent.putExtra("contentId", contentId);
                     }
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    android.util.Log.d("MainActivity", "Starting activity with intent: " + intent.toUri(0));
                     if (tryStartActivity(intent)) return true;
                 } else {
                     android.util.Log.w("MainActivity", "Unsafe Watch Next intent, starting the app instead");
                 }
             } catch (Exception e) {
-                android.util.Log.e("MainActivity", "Failed to launch with action/uri: " + action, e);
+                android.util.Log.e("MainActivity", "Failed to launch Watch Next action/uri", e);
             }
         }
 
         // Fallback to package name
         try {
-            android.util.Log.d("MainActivity", "Falling back to package launch: " + packageName);
             PackageManager pm = getPackageManager();
             Intent intent = pm.getLeanbackLaunchIntentForPackage(packageName);
             if (intent == null) {
@@ -968,10 +960,8 @@ public class MainActivity extends FlutterActivity {
      * Load image bytes from a content:// URI
      */
     private byte[] loadContentUriImage(String contentUri) {
-        android.util.Log.d("MainActivity", "Loading content URI image: " + contentUri);
         try {
             android.net.Uri uri = android.net.Uri.parse(contentUri);
-            android.util.Log.d("MainActivity", "Parsed URI: " + uri);
 
             try (java.io.InputStream inputStream = getContentResolver().openInputStream(uri)) {
                 if (inputStream != null) {
@@ -982,18 +972,16 @@ public class MainActivity extends FlutterActivity {
                         byteArrayOutputStream.write(buffer, 0, length);
                     }
                     byte[] result = byteArrayOutputStream.toByteArray();
-                    android.util.Log.d("MainActivity", "Loaded " + result.length + " bytes from content URI");
                     return result;
                 } else {
-                    android.util.Log.w("MainActivity", "openInputStream returned null for: " + contentUri);
+                    android.util.Log.w("MainActivity", "openInputStream returned null for content URI");
                 }
             }
         } catch (SecurityException e) {
             android.util.Log.w("MainActivity", "SecurityException loading content URI: " + e.getMessage());
         } catch (Exception e) {
-            android.util.Log.e("MainActivity", "Error loading content URI image: " + contentUri, e);
+            android.util.Log.e("MainActivity", "Error loading content URI image", e);
         }
-        android.util.Log.w("MainActivity", "Returning empty byte array for: " + contentUri);
         return new byte[0];
     }
 

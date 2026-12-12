@@ -81,7 +81,12 @@ class _HomeAssistantScreenState extends State<HomeAssistantScreen> {
     final ha = context.read<HomeAssistantService>();
     if (ha.state != HaConnectionState.connected) return;
     setState(() => _loading = true);
-    final results = await Future.wait([ha.fetchStates(), ha.fetchRegistry()]);
+    List<Object?> results = const [null, null];
+    try {
+      results = await Future.wait([ha.fetchStates(), ha.fetchRegistry()]);
+    } catch (e) {
+      debugPrint('Home Assistant data could not be loaded: $e');
+    }
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -240,7 +245,8 @@ class _StatusLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (IconData icon, Color color, String text) = switch (ha.state) {
-      HaConnectionState.notConfigured => (Icons.link_off_rounded, Colors.white54, 'Not connected'),
+      HaConnectionState.notConfigured => (
+          Icons.link_off_rounded, ha.error == null ? Colors.white54 : Colors.orangeAccent, ha.error ?? 'Not connected'),
       HaConnectionState.checking => (Icons.sync_rounded, Colors.white70, 'Connecting...'),
       HaConnectionState.connected => (
           Icons.check_circle_rounded,
