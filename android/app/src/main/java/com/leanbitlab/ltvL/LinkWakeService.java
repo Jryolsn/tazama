@@ -41,10 +41,11 @@ public class LinkWakeService extends Service {
     static final String SERVICE_TYPE = "_tazamatv._tcp";
     private static final long HANDSHAKE_MS = 5000;
 
-    private ServerSocket server;
-    private NsdManager nsd;
-    private NsdManager.RegistrationListener registration;
+    private volatile ServerSocket server;
+    private NsdManager nsd; // guarded by this
+    private NsdManager.RegistrationListener registration; // guarded by this
     private volatile boolean running;
+    private Thread acceptThread;
     // Runs in the launcher's process: unauthenticated clients get at most two threads and a short queue.
     private final ThreadPoolExecutor handshakes = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(4), r -> new Thread(r, "LinkWakeClient"));
@@ -77,7 +78,8 @@ public class LinkWakeService extends Service {
             return;
         }
         running = true;
-        new Thread(this::acceptLoop, "LinkWake").start();
+        acceptThread = new Thread(this::acceptLoop, "LinkWake");
+        acceptThread.start();
     }
 
     @Override
@@ -88,14 +90,9 @@ public class LinkWakeService extends Service {
     @Override
     public void onDestroy() {
         running = false;
-        try {
-            if (registration != null) nsd.unregisterService(registration);
-        } catch (Exception ignored) {
-        }
-        try {
-            if (server != null) server.close();
-        } catch (IOException ignored) {
-        }
+        unregister();
+        closeQuietly(server);
+        if (acceptThread != null) acceptThread.interrupt();
         handshakes.shutdownNow();
         deadlines.shutdownNow();
         super.onDestroy();
@@ -110,28 +107,58 @@ public class LinkWakeService extends Service {
         return getSharedPreferences("phone_camera", MODE_PRIVATE);
     }
 
+    /** Binds, advertises and accepts; after a network error it binds again with a growing delay. */
     private void acceptLoop() {
-        try {
-            server = new ServerSocket();
-            server.setReuseAddress(true);
-            server.bind(new java.net.InetSocketAddress(PORT));
-            while (running && prefs().getString("tv_id", null) == null) Thread.sleep(2000);
-            LinkKeys.migrate(prefs());
-            register();
-            while (running) {
-                Socket s = server.accept();
-                try {
-                    handshakes.execute(() -> handle(s));
-                } catch (RejectedExecutionException e) {
-                    closeQuietly(s);
+        long backoff = 2000;
+        while (running) {
+            ServerSocket srv = null;
+            try {
+                srv = new ServerSocket();
+                srv.setReuseAddress(true);
+                srv.bind(new java.net.InetSocketAddress(PORT));
+                server = srv;
+                // onDestroy may have run before server was set; it cannot close this socket then.
+                if (!running) return;
+                while (running && prefs().getString("tv_id", null) == null) Thread.sleep(2000);
+                LinkKeys.migrate(prefs());
+                register();
+                while (running) {
+                    Socket s = srv.accept();
+                    backoff = 2000;
+                    try {
+                        handshakes.execute(() -> handle(s));
+                    } catch (RejectedExecutionException e) {
+                        closeQuietly(s);
+                    }
                 }
+            } catch (IOException e) {
+                if (running) Log.w(TAG, "server stopped, retrying in " + backoff + " ms", e);
+            } catch (InterruptedException e) {
+                return;
+            } finally {
+                closeQuietly(srv);
+                unregister();
             }
-        } catch (IOException | InterruptedException e) {
-            if (running) Log.w(TAG, "server stopped", e);
+            try {
+                Thread.sleep(backoff);
+            } catch (InterruptedException e) {
+                return;
+            }
+            backoff = Math.min(backoff * 2, 30_000);
         }
     }
 
-    private void register() {
+    private synchronized void unregister() {
+        if (registration == null) return;
+        try {
+            nsd.unregisterService(registration);
+        } catch (Exception ignored) {
+        }
+        registration = null;
+    }
+
+    private synchronized void register() {
+        if (!running) return;
         String id = prefs().getString("tv_id", null);
         NsdServiceInfo info = new NsdServiceInfo();
         info.setServiceName("TazamaTV-" + id);
@@ -159,7 +186,8 @@ public class LinkWakeService extends Service {
         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration);
     }
 
-    private static void closeQuietly(Socket s) {
+    private static void closeQuietly(java.io.Closeable s) {
+        if (s == null) return;
         try {
             s.close();
         } catch (IOException ignored) {

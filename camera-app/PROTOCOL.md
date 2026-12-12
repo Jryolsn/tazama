@@ -61,6 +61,7 @@ TV to phone (at most 64 KiB):
   `torch` (on, off, toggle), `exposure` (up, down, -2..2 EV), `rotation` (auto, 0, 90, 180, 270),
   `stabilization` (on, off), `focus` (auto, far).
 - 2 START: open the camera and stream.
+- 3 PING: empty. Sent every 3 seconds after START.
 
 Phone to TV (VIDEO at most 4 MiB, others at most 64 KiB):
 - 1 FORMAT: width int, height int (configure the decoder).
@@ -70,8 +71,14 @@ Phone to TV (VIDEO at most 4 MiB, others at most 64 KiB):
 - 4 ERROR: message.
 - 5 SOURCE: `camera`, `screen` or `paused` (sent before the stream changes; `screen` streams use the same FORMAT/VIDEO
   messages, STATE has facing `screen`).
+- 6 PONG: empty, the answer to PING.
 
-Closing the socket stops the camera. There is no keepalive message.
+Closing the socket stops the camera.
+
+Keepalive: the TV pings every 3 seconds and drops the connection after 8 seconds without any message, so a
+paused phone (which sends nothing else) keeps its connection. Once a TV has pinged, the phone closes the
+connection after 10 seconds without a ping and frees the camera. A TV that never pings (older versions) is not
+timed out by the phone.
 
 ## Wake (phone to TV)
 The TV (LinkWakeService) listens on TCP 47801 and advertises `_tazamatv._tcp`, service name `TazamaTV-<tvId>`.
