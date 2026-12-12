@@ -32,7 +32,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | --- | --- | --- | --- |
 | [x] | [AND-01](AND-01-watch-next-intent-omdirigering.md) | Watch Next-länkar startas osanerade med Tazamas identitet (intent-omdirigering) | TV-app native |
 | [x] | [AND-02](AND-02-webbgenvag-rensar-alla-inloggningar.md) | En webbgenväg utan "behåll data" loggar ut alla andra webbgenvägar | TV-app native |
-| [ ] | [BLD-01](BLD-01-signeringsnyckel-i-repot-med-kant-losenord.md) | Signeringsnyckeln ligger i repot med lösenordet `android` | Build/CI |
+| [~] | [BLD-01](BLD-01-signeringsnyckel-i-repot-med-kant-losenord.md) | Signeringsnyckeln ligger i repot med lösenordet `android` | Build/CI |
 | [x] | [CORE-01](CORE-01-hidden-app-reappears-unhide-lost.md) | Dold app dyker upp igen efter uppdatering, och "visa" fungerar inte förrän omstart | Flutter-kärna |
 | [x] | [CORE-03](CORE-03-bakgrund-byggs-om-och-video-startar-om.md) | Bakgrunden byggs om i onödan – videobakgrund startar om varje minut och vid varje inställningsändring | Flutter-kärna |
 | [ ] | [HA-01](HA-01-fullscreen-routes-survive-panel-close.md) | Helskärmskamera och dashboard ligger kvar när mediapanelen stängs | Home Assistant/mediapanel |
@@ -55,7 +55,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [ ] | [BLD-02](BLD-02-obtainium-tv-och-link-i-samma-release.md) | TV- och Link-APK i samma release: Obtainium kan välja fel fil | Build/CI |
 | [ ] | [BLD-03](BLD-03-versionskod-och-releasekorning-kapplopning.md) | versionCode via run_number och släpp-race mellan dev och main | Build/CI |
 | [ ] | [BLD-04](BLD-04-ci-kor-inga-tester-och-migreringstester-hoppas-over.md) | CI kör varken analys eller tester; migreringstester skippade | Build/CI |
-| [ ] | [BLD-05](BLD-05-oppinnade-actions-och-for-breda-token-rattigheter.md) | Ospikade GitHub Actions och contents: write för alla jobb | Build/CI |
+| [x] | [BLD-05](BLD-05-oppinnade-actions-och-for-breda-token-rattigheter.md) | Ospikade GitHub Actions och contents: write för alla jobb | Build/CI |
 | [x] | [CORE-02](CORE-02-apps-service-category-edge-cases.md) | AppsService kraschar eller tappar ordning när kategorier saknas, skapas eller start misslyckas | Flutter-kärna |
 | [ ] | [CORE-04](CORE-04-sjalvuppdateraren-kan-installera-fel-apk.md) | Självuppdateraren kan välja fel APK (Tazama Link) och saknar timeout, storleks- och integritetskontroll | Flutter-kärna |
 | [ ] | [CORE-05](CORE-05-bildspel-utan-timeout-och-overlappande-hamtningar.md) | Unsplash/Reddit-bildspel saknar timeout, kan köra överlappande hämtningar och laddar originalbilder i RAM | Flutter-kärna |
