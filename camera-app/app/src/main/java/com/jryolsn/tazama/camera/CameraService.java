@@ -33,7 +33,15 @@ import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.KeyPair;
 import java.security.SecureRandom;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Waits on the local network for a paired TV. The camera stays off until the TV asks for it.
@@ -48,6 +56,10 @@ public class CameraService extends Service {
     static final String ACTION_SHOW_CAMERA = "com.jryolsn.tazama.camera.SHOW_CAMERA";
     static final String ACTION_CAST = "com.jryolsn.tazama.camera.CAST";
     static final String ACTION_STOP_CAST = "com.jryolsn.tazama.camera.STOP_CAST";
+    /** A pairing code was typed: advertise pair=1 so the TV tries the code with this phone. */
+    static final String ACTION_PAIRING = "com.jryolsn.tazama.camera.PAIRING";
+    /** Whole handshake must finish within this, however slowly the other side sends. */
+    private static final long HANDSHAKE_MS = 5000;
 
     static volatile boolean running;
     static volatile String status = "";
@@ -58,12 +70,19 @@ public class CameraService extends Service {
     static volatile boolean tvConnected;
     /** What the TV is showing now: "" (nothing asked), "camera", "screen" or "paused". */
     static volatile String source = "";
+    /** Outcome of a code pairing for the app to show once ("" when none). */
+    static volatile String pairingNotice = "";
 
     private PairingStore store;
     private ServerSocket server;
     private Thread acceptThread;
     private NsdManager nsd;
     private NsdManager.RegistrationListener registration;
+    private boolean advertisedPairing;
+    private ThreadPoolExecutor handshakes;
+    private ScheduledExecutorService deadlines;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable nsdExpiry = this::updateNsd;
     private HandlerThread cameraThread;
     private Handler cameraHandler;
     private CameraStreamer streamer;
@@ -115,6 +134,10 @@ public class CameraService extends Service {
         wakeLock.setReferenceCounted(false);
         wifiLock.setReferenceCounted(false);
 
+        // Unauthenticated connections get at most two threads and a short queue; the rest are closed at once.
+        handshakes = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(4),
+                r -> new Thread(r, "TazamaCameraHandshake"));
+        deadlines = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "TazamaCameraDeadline"));
         acceptThread = new Thread(this::acceptLoop, "TazamaCameraServer");
         acceptThread.start();
         setStatus("Ready for the TV");
@@ -141,6 +164,8 @@ public class CameraService extends Service {
                 startCast(intent.getIntExtra("code", 0), intent.getParcelableExtra("data", Intent.class));
             } else if (ACTION_STOP_CAST.equals(action)) {
                 cameraHandler.post(this::endCast);
+            } else if (ACTION_PAIRING.equals(action)) {
+                updateNsd();
             }
         }
         return START_STICKY;
@@ -156,12 +181,18 @@ public class CameraService extends Service {
         Connection c = current;
         current = null;
         if (c != null) c.close();
-        if (registration != null && nsd != null) {
-            try {
-                nsd.unregisterService(registration);
-            } catch (Exception ignored) {
+        main.removeCallbacksAndMessages(null);
+        synchronized (this) {
+            if (registration != null && nsd != null) {
+                try {
+                    nsd.unregisterService(registration);
+                } catch (Exception ignored) {
+                }
+                registration = null;
             }
         }
+        if (handshakes != null) handshakes.shutdownNow();
+        if (deadlines != null) deadlines.shutdownNow();
         if (server != null) {
             try {
                 server.close();
@@ -236,10 +267,14 @@ public class CameraService extends Service {
             } catch (IOException e) {
                 server.bind(new InetSocketAddress(0));
             }
-            registerNsd(server.getLocalPort());
+            updateNsd();
             while (running) {
                 Socket s = server.accept();
-                new Thread(() -> handle(s), "TazamaCameraClient").start();
+                try {
+                    handshakes.execute(() -> handle(s));
+                } catch (RejectedExecutionException e) {
+                    closeQuietly(s);
+                }
             }
         } catch (IOException e) {
             if (running) {
@@ -249,12 +284,33 @@ public class CameraService extends Service {
         }
     }
 
-    private void registerNsd(int port) {
+    /** (Re)advertises the service; TXT pair=1 while a typed code waits, so only then does the TV try code pairing. */
+    private synchronized void updateNsd() {
+        ServerSocket srv = server;
+        if (!running || srv == null || srv.isClosed()) return;
+        boolean pairing = store.pendingCode() != null;
+        main.removeCallbacks(nsdExpiry);
+        // Stop advertising once the code expires.
+        if (pairing) main.postDelayed(nsdExpiry, PairingStore.CODE_VALID_MS + 1000);
+        if (registration != null && pairing == advertisedPairing) return;
+        if (registration != null) {
+            try {
+                nsd.unregisterService(registration);
+            } catch (Exception ignored) {
+            }
+            registration = null;
+        }
+        advertisedPairing = pairing;
+        registerNsd(srv.getLocalPort(), pairing);
+    }
+
+    private void registerNsd(int port, boolean pairing) {
         NsdServiceInfo info = new NsdServiceInfo();
         info.setServiceName("Tazama Camera " + Build.MODEL);
         info.setServiceType(Protocol.SERVICE_TYPE);
         info.setPort(port);
         info.setAttribute("id", store.phoneId());
+        if (pairing) info.setAttribute("pair", "1");
         nsd = getSystemService(NsdManager.class);
         registration = new NsdManager.RegistrationListener() {
             @Override
@@ -278,62 +334,141 @@ public class CameraService extends Service {
     }
 
     private void handle(Socket socket) {
-        Connection c = null;
+        // A total deadline, since the read timeout alone lets a client trickle one byte at a time.
+        ScheduledFuture<?> deadline;
         try {
-            socket.setTcpNoDelay(true);
-            socket.setSoTimeout(5000);
-            DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
-            DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(), 256 * 1024));
+            deadline = deadlines.schedule(() -> closeQuietly(socket), HANDSHAKE_MS, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            closeQuietly(socket);
+            return;
+        }
+        Connection c;
+        try {
+            c = handshake(socket);
+        } catch (IOException | RuntimeException e) {
+            Log.i(TAG, "handshake failed: " + e.getMessage());
+            c = null;
+        } finally {
+            deadline.cancel(false);
+        }
+        if (c == null) {
+            closeQuietly(socket);
+            return;
+        }
+        // Authenticated: leave the handshake pool, one reader thread per TV as before.
+        Connection conn = c;
+        new Thread(() -> serve(conn), "TazamaCameraClient").start();
+    }
 
-            byte[] nonce = new byte[16];
-            new SecureRandom().nextBytes(nonce);
-            out.write(Protocol.MAGIC);
-            out.write(nonce);
-            out.writeUTF(store.phoneId());
-            out.writeUTF(Build.MANUFACTURER + " " + Build.MODEL);
-            out.flush();
+    /** Protocol v2 handshake (PROTOCOL.md). Returns the authenticated connection, or null if denied. */
+    private Connection handshake(Socket socket) throws IOException {
+        socket.setTcpNoDelay(true);
+        socket.setSoTimeout((int) HANDSHAKE_MS);
+        DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
+        DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(), 256 * 1024));
 
-            int mode = in.readUnsignedByte();
-            String tvId = in.readUTF();
-            String tvName = in.readUTF();
+        String phoneId = store.phoneId();
+        byte[] nonceP = new byte[16];
+        new SecureRandom().nextBytes(nonceP);
+        out.write(Protocol.MAGIC);
+        out.write(nonceP);
+        out.writeUTF(phoneId);
+        out.writeUTF(Build.MANUFACTURER + " " + Build.MODEL);
+        out.flush();
+
+        int mode = in.readUnsignedByte();
+        byte[] nonceT = new byte[16];
+        in.readFully(nonceT);
+        String tvId = Protocol.readShortUtf(in, Protocol.MAX_ID);
+        String tvName = Protocol.readShortUtf(in, Protocol.MAX_NAME);
+        byte[] key = null;
+        if (mode == Protocol.MODE_AUTH) {
             byte[] mac = new byte[32];
             in.readFully(mac);
-            boolean ok = false;
-            if (mode == Protocol.MODE_AUTH) {
-                byte[] key = store.keyFor(tvId);
-                ok = key != null && MessageDigest.isEqual(mac, Protocol.mac(key, nonce, tvId));
-            } else if (mode == Protocol.MODE_PAIR_CODE) {
-                byte[] key = new byte[32];
-                in.readFully(key);
-                String code = store.pendingCode();
-                ok = code != null && MessageDigest.isEqual(mac,
-                        Protocol.mac(code.getBytes(StandardCharsets.UTF_8), nonce, tvId));
-                if (ok) {
-                    store.save(tvId, tvName, key);
-                    store.clearPendingCode();
-                }
+            byte[] k = store.keyFor(tvId);
+            if (k != null && MessageDigest.isEqual(mac, Protocol.mac(k, Protocol.TV_AUTH, nonceP, nonceT, tvId, phoneId))) {
+                key = k;
+                out.writeByte(Protocol.RESULT_OK);
             }
-            out.writeByte(ok ? Protocol.RESULT_OK : Protocol.RESULT_DENIED);
+        } else if (mode == Protocol.MODE_PAIR_CODE) {
+            byte[] pkTv = Protocol.readBlob(in, Protocol.MAX_PUBLIC_KEY);
+            byte[] mac = new byte[32];
+            in.readFully(mac);
+            key = pairWithCode(out, mac, pkTv, nonceP, nonceT, tvId, tvName, phoneId);
+        }
+        if (key == null) {
+            out.writeByte(Protocol.RESULT_DENIED);
             out.flush();
-            if (!ok) {
-                socket.close();
-                return;
-            }
-            socket.setSoTimeout(0);
+            return null;
+        }
+        out.write(Protocol.mac(key, Protocol.PHONE_AUTH, nonceT, nonceP, phoneId, tvId));
+        out.flush();
+        socket.setSoTimeout(0);
+        return new Connection(socket, in, out, tvName);
+    }
 
-            c = new Connection(socket, out, tvName);
+    /**
+     * Code pairing: the TV proves it shows the typed code, both sides run ECDH and derive a key for this phone.
+     * Writes the OK result, our public key and proof of the code, and returns the new key; null if denied.
+     */
+    private byte[] pairWithCode(DataOutputStream out, byte[] mac, byte[] pkTv, byte[] nonceP, byte[] nonceT,
+                                String tvId, String tvName, String phoneId) throws IOException {
+        String code = store.pendingCode();
+        if (code == null) return null;
+        byte[] secret = code.getBytes(StandardCharsets.UTF_8);
+        if (!MessageDigest.isEqual(mac, Protocol.mac(secret, Protocol.PAIR_TV, nonceP, nonceT, tvId, phoneId, pkTv))) {
+            if (store.codeFailed()) pairingEnded("Wrong code. Enter the code shown on the TV again.");
+            return null;
+        }
+        if (store.keyFor(tvId) != null) {
+            // A code must not replace a key we already trust; the QR code can.
+            store.clearPendingCode();
+            pairingEnded(tvName + " is already paired. Remove it here first, or scan the QR code on the TV.");
+            return null;
+        }
+        KeyPair own = Protocol.ephemeralKeyPair();
+        byte[] pkPhone = own.getPublic().getEncoded();
+        byte[] key = Protocol.pairKey(Protocol.agree(own.getPrivate(), pkTv), nonceP, nonceT, tvId, phoneId,
+                pkTv, pkPhone);
+        out.writeByte(Protocol.RESULT_OK);
+        Protocol.writeBlob(out, pkPhone);
+        out.write(Protocol.mac(secret, Protocol.PAIR_PHONE, nonceT, nonceP, phoneId, tvId, pkPhone, pkTv));
+        store.save(tvId, tvName, key);
+        store.clearPendingCode();
+        pairingEnded("Paired with " + tvName);
+        return key;
+    }
+
+    private void pairingEnded(String notice) {
+        pairingNotice = notice;
+        updateNsd();
+        Runnable l = uiListener;
+        if (l != null) main.post(l);
+    }
+
+    private static void closeQuietly(Socket s) {
+        try {
+            s.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void serve(Connection c) {
+        Socket socket = c.socket;
+        DataInputStream in = c.in;
+        try {
             Connection old = current;
             current = c;
             if (old != null) old.close();
             wakeLock.acquire(6 * 60 * 60 * 1000L);
             wifiLock.acquire();
             tvConnected = true;
-            setStatus("Connected to " + tvName);
+            setStatus("Connected to " + c.tvName);
 
             while (true) {
                 int type = in.readUnsignedByte();
                 int len = in.readInt();
-                if (len < 0 || len > 65536) throw new IOException("bad message");
+                if (len < 0 || len > Protocol.MAX_MESSAGE) throw new IOException("bad message");
                 byte[] payload = new byte[len];
                 in.readFully(payload);
                 DataInputStream p = new DataInputStream(new java.io.ByteArrayInputStream(payload));
@@ -356,7 +491,7 @@ public class CameraService extends Service {
                 socket.close();
             } catch (IOException ignored) {
             }
-            if (c != null && current == c) {
+            if (current == c) {
                 current = null;
                 final Connection gone = c;
                 tvConnected = false;
@@ -464,12 +599,14 @@ public class CameraService extends Service {
     /** One TV. Writes are serialized; a write error closes the socket so the reader thread cleans up. */
     private static final class Connection implements CameraStreamer.Sink {
         private final Socket socket;
+        private final DataInputStream in;
         private final DataOutputStream out;
         final String tvName;
         private byte[] scratch = new byte[256 * 1024];
 
-        Connection(Socket socket, DataOutputStream out, String tvName) {
+        Connection(Socket socket, DataInputStream in, DataOutputStream out, String tvName) {
             this.socket = socket;
+            this.in = in;
             this.out = out;
             this.tvName = tvName;
         }
