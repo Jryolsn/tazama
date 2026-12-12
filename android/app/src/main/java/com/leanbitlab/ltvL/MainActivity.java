@@ -86,6 +86,12 @@ public class MainActivity extends FlutterActivity {
     static volatile String openSettingsTarget;
     private MethodChannel.Result pendingPinResult;
     private MethodChannel homeChannel;
+    // Blocking channel work (PackageManager drawing, ContentResolver, file I/O) runs here, off the main thread.
+    private final ExecutorService io = Executors.newFixedThreadPool(2);
+    // Separate pool for per-app icon/banner work so getApplications (running on io) never waits on itself.
+    private final ExecutorService appPool = Executors.newFixedThreadPool(3);
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final int MAX_CONTENT_IMAGE_BYTES = 20 * 1024 * 1024;
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -108,6 +114,29 @@ public class MainActivity extends FlutterActivity {
         LinkWakeService.start(this);
     }
 
+    @Override
+    protected void onDestroy() {
+        io.shutdownNow();
+        appPool.shutdownNow();
+        super.onDestroy();
+    }
+
+    /** Runs work on the io pool and answers on the main thread. */
+    private void async(MethodChannel.Result result, java.util.concurrent.Callable<Object> work) {
+        try {
+            io.execute(() -> {
+                try {
+                    Object value = work.call();
+                    main.post(() -> result.success(value));
+                } catch (Throwable e) {
+                    main.post(() -> result.error("native", e.toString(), null));
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            result.error("native", "activity destroyed", null);
+        }
+    }
+
     /** Home pressed while Tazama is the home screen (or brought back by the accessibility service). */
     @Override
     protected void onNewIntent(@NonNull Intent intent) {
@@ -127,9 +156,15 @@ public class MainActivity extends FlutterActivity {
 
         new MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler((call, result) -> {
             switch (call.method) {
-                case "getApplications" -> result.success(getApplications());
-                case "getApplicationBanner" -> result.success(getApplicationBanner(call.arguments()));
-                case "getApplicationIcon" -> result.success(getApplicationIcon(call.arguments()));
+                case "getApplications" -> async(result, this::getApplications);
+                case "getApplicationBanner" -> {
+                    String pkg = call.arguments();
+                    async(result, () -> getApplicationBanner(pkg));
+                }
+                case "getApplicationIcon" -> {
+                    String pkg = call.arguments();
+                    async(result, () -> getApplicationIcon(pkg));
+                }
                 case "applicationExists" -> result.success(applicationExists(call.arguments()));
                 case "launchActivityFromAction" -> result.success(launchActivityFromAction(call.arguments()));
                 case "launchApp" -> result.success(launchApp(call.arguments()));
@@ -228,13 +263,13 @@ public class MainActivity extends FlutterActivity {
                 case "openAccessibilitySettings" ->
                     result.success(tryStartActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
                 case "openWifiSettings" -> result.success(openWifiSettings());
-                case "getMediaStoreImages" -> result.success(getMediaStoreImages());
-                case "getMediaStoreVideos" -> result.success(getMediaStoreVideos());
+                case "getMediaStoreImages" -> async(result, this::getMediaStoreImages);
+                case "getMediaStoreVideos" -> async(result, this::getMediaStoreVideos);
                 case "getMediaStoreVideoThumbnail" -> {
                     Number id = call.argument("id");
                     String path = call.argument("path");
-                    result.success(getMediaStoreVideoThumbnail(
-                        id != null ? id.longValue() : -1, path));
+                    long videoId = id != null ? id.longValue() : -1;
+                    async(result, () -> getMediaStoreVideoThumbnail(videoId, path));
                 }
                 case "checkMediaPermissions" -> result.success(checkMediaPermissions());
                 case "areMediaPermissionsAvailable" -> result.success(areMediaPermissionsAvailable());
@@ -249,7 +284,7 @@ public class MainActivity extends FlutterActivity {
                 }
                 case "getWatchNextItems" -> {
                     int limit = call.arguments() != null ? (int) call.arguments() : 10;
-                    result.success(getWatchNextItems(limit));
+                    async(result, () -> getWatchNextItems(limit));
                 }
                 case "launchWatchNextItem" -> {
                     @SuppressWarnings("unchecked")
@@ -266,7 +301,7 @@ public class MainActivity extends FlutterActivity {
                 case "loadContentUriImage" -> {
                     String contentUri = (String) call.arguments();
                     if (contentUri != null) {
-                        result.success(loadContentUriImage(contentUri));
+                        async(result, () -> loadContentUriImage(contentUri));
                     } else {
                         result.success(new byte[0]);
                     }
@@ -300,7 +335,7 @@ public class MainActivity extends FlutterActivity {
     }
 
     private List<Map<String, Serializable>> getApplications() {
-        ExecutorService executor = Executors.newFixedThreadPool(4);
+        ExecutorService executor = appPool;
         CompletionService<Pair<Boolean, List<ResolveInfo>>> queryIntentActivitiesCompletionService = new ExecutorCompletionService<>(
                 executor);
         queryIntentActivitiesCompletionService.submit(() -> Pair.create(false, queryIntentActivities(false)));
@@ -323,6 +358,9 @@ public class MainActivity extends FlutterActivity {
                 completed += 1;
             }
         }
+
+        if (tvActivitiesInfo == null) tvActivitiesInfo = new ArrayList<>();
+        if (nonTvActivitiesInfo == null) nonTvActivitiesInfo = new ArrayList<>();
 
         CompletionService<Map<String, Serializable>> completionService = new ExecutorCompletionService<>(executor);
 
@@ -369,8 +407,6 @@ public class MainActivity extends FlutterActivity {
                 appCount -= 1;
             }
         }
-
-        executor.shutdown();
 
         if (!settingsPresent) {
             PackageManager packageManager = getPackageManager();
@@ -962,6 +998,10 @@ public class MainActivity extends FlutterActivity {
     private byte[] loadContentUriImage(String contentUri) {
         try {
             android.net.Uri uri = android.net.Uri.parse(contentUri);
+            if ("file".equalsIgnoreCase(uri.getScheme())) {
+                android.util.Log.w("MainActivity", "Refusing file:// URI");
+                return new byte[0];
+            }
 
             try (java.io.InputStream inputStream = getContentResolver().openInputStream(uri)) {
                 if (inputStream != null) {
@@ -969,6 +1009,10 @@ public class MainActivity extends FlutterActivity {
                     byte[] buffer = new byte[8192];  // Increased buffer size
                     int length;
                     while ((length = inputStream.read(buffer)) != -1) {
+                        if (byteArrayOutputStream.size() + length > MAX_CONTENT_IMAGE_BYTES) {
+                            android.util.Log.w("MainActivity", "Content URI image over size cap");
+                            return new byte[0];
+                        }
                         byteArrayOutputStream.write(buffer, 0, length);
                     }
                     byte[] result = byteArrayOutputStream.toByteArray();
