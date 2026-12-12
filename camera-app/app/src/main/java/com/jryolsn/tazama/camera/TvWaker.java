@@ -136,10 +136,13 @@ final class TvWaker {
             DataOutputStream out = new DataOutputStream(s.getOutputStream());
             byte[] magic = new byte[4];
             in.readFully(magic);
+            // Anything else (an old TV, or someone fishing for our MAC) gets no answer.
+            if (!java.util.Arrays.equals(magic, Protocol.WAKE_MAGIC)) return UNREACHABLE;
             byte[] nonce = new byte[16];
             in.readFully(nonce);
-            out.writeUTF(store.phoneId());
-            out.write(Protocol.mac(key, nonce, tvId));
+            String phoneId = store.phoneId();
+            out.writeUTF(phoneId);
+            out.write(Protocol.mac(key, Protocol.WAKE, nonce, tvId, phoneId));
             out.flush();
             return in.readUnsignedByte() == 0 ? OK : DENIED;
         } catch (Exception e) {

@@ -13,7 +13,9 @@ import java.util.Set;
 
 /** TVs this phone accepts, plus the short-lived code for pairing without the QR code. */
 final class PairingStore {
-    private static final long CODE_VALID_MS = 3 * 60 * 1000;
+    static final long CODE_VALID_MS = 3 * 60 * 1000;
+    /** Wrong codes allowed before the pending code is dropped and must be typed again. */
+    static final int MAX_CODE_FAILURES = 3;
     private final SharedPreferences prefs;
 
     PairingStore(Context context) {
@@ -73,7 +75,19 @@ final class PairingStore {
     }
 
     void setPendingCode(String code) {
-        prefs.edit().putString("code", code).putLong("code_at", System.currentTimeMillis()).apply();
+        prefs.edit().putString("code", code).putLong("code_at", System.currentTimeMillis())
+                .putInt("code_failures", 0).apply();
+    }
+
+    /** Counts a wrong code. Returns true when the limit is reached and the pending code was dropped. */
+    synchronized boolean codeFailed() {
+        int n = prefs.getInt("code_failures", 0) + 1;
+        if (n >= MAX_CODE_FAILURES) {
+            clearPendingCode();
+            return true;
+        }
+        prefs.edit().putInt("code_failures", n).apply();
+        return false;
     }
 
     String pendingCode() {
@@ -83,7 +97,7 @@ final class PairingStore {
     }
 
     void clearPendingCode() {
-        prefs.edit().remove("code").remove("code_at").apply();
+        prefs.edit().remove("code").remove("code_at").remove("code_failures").apply();
     }
 
     /** Parses tazamacam://pair?v=1&id=..&k=..&n=.. and saves it. Returns the TV name, or null. */

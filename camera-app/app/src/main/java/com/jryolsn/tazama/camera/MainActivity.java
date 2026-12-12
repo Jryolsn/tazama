@@ -209,6 +209,11 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        String notice = CameraService.pairingNotice;
+        if (!notice.isEmpty()) {
+            CameraService.pairingNotice = "";
+            Toast.makeText(this, notice, Toast.LENGTH_LONG).show();
+        }
         actions.removeAllViews();
         List<String[]> tvs = store.list();
         boolean running = CameraService.running;
@@ -333,7 +338,11 @@ public class MainActivity extends Activity {
                         return;
                     }
                     store.setPendingCode(code);
-                    if (!CameraService.running && hasPermissions()) startCameraService();
+                    if (CameraService.running) {
+                        startService(new Intent(this, CameraService.class).setAction(CameraService.ACTION_PAIRING));
+                    } else if (hasPermissions()) {
+                        startCameraService();
+                    }
                     Toast.makeText(this, "Done. Keep the TV on the pairing screen; it connects within a few seconds.",
                             Toast.LENGTH_LONG).show();
                 })

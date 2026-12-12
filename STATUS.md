@@ -1,11 +1,16 @@
 # Status
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-12-12_
 
 Project state at a glance. Work in progress is planned in `dev-tickets/` (map: `dev-tickets/INDEX.md`);
 how to work in this repo: `AGENT.md`.
 
 ## Now
+- Link protocol v2 (2026-12-12, code review LNK-01/02/05/07): code pairing no longer sends the TV key; it runs ECDH
+  and gives the phone its own key (`pkey.<phoneId>` on the TV), and the TV only tries the code with phones that
+  advertise `pair=1`. Both sides now prove the key (labelled MACs, `TZC2`/`TZW2`), handshakes are pooled with a
+  5 s deadline, and message sizes are capped. v1 is rejected, so the TV app and Tazama Link must be updated together;
+  the first v2 start replaces the old TV key and every phone must pair again (QR or code). Not yet tested on the TV.
 - Web shortcuts (2026-11-28): Settings > Web shortcuts adds a website as an app with its own name (package name
   `tazama.web.<id>`, stored as JSON in `web_shortcuts`, merged into the app sync in `AppsService`, site icon fetched
   to `web_icons/`). Opens in `WebShortcutActivity` (own `:web` process and WebView data dir): D-pad pointer, OK clicks,
