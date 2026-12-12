@@ -120,7 +120,10 @@ class _CachedBlurBackdropState extends _CachedBlurBackgroundState<CachedBlurBack
   Widget buildBlurContent(Widget blurBackground) {
     return Stack(
       fit: StackFit.passthrough,
-      children: [Positioned.fill(child: blurBackground), widget.child],
+      children: [
+        Positioned.fill(child: blurBackground),
+        widget.child,
+      ],
     );
   }
 
@@ -158,6 +161,10 @@ abstract class _CachedBlurBackgroundState<T extends StatefulWidget> extends Stat
   Future<void> _build(WallpaperService service, Size size, double dpr) async {
     if (_building) return;
     _building = true;
+    // Captured before any await so a wallpaper change during decoding is not marked as built.
+    final revision = service.wallpaperRevision;
+    final builtSigma = sigma;
+    final customKey = customImageKey;
     try {
       final double targetWidth = math.min(size.width * dpr, 960.0);
       final double targetHeight = math.min(size.height * dpr, 540.0);
@@ -167,20 +174,32 @@ abstract class _CachedBlurBackgroundState<T extends StatefulWidget> extends Stat
 
       ui.Image? source;
       final provider = customImageProvider ?? service.wallpaper;
+      final gradientId = provider == null ? service.gradient.uuid : null;
       if (provider != null) {
-        source = await _resolveImage(provider);
+        try {
+          // Decode at snapshot size; the full-resolution file would cost tens of MB for a blur.
+          source = await _resolveImage(
+            ResizeImage(provider, width: pxWidth, height: pxHeight, policy: ResizeImagePolicy.fit),
+          );
+        } catch (_) {
+          // Fall back to the gradient and record this revision as built so it is not retried every rebuild.
+          source = null;
+        }
       }
 
+      if (!mounted) {
+        source?.dispose();
+        return;
+      }
       final double scaleFactor = pxWidth / size.width;
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
-      final blurPaint =
-          Paint()
-            ..imageFilter = ui.ImageFilter.blur(
-              sigmaX: sigma * scaleFactor,
-              sigmaY: sigma * scaleFactor,
-              tileMode: TileMode.clamp,
-            );
+      final blurPaint = Paint()
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: sigma * scaleFactor,
+          sigmaY: sigma * scaleFactor,
+          tileMode: TileMode.clamp,
+        );
       canvas.saveLayer(rect, blurPaint);
       if (source != null) {
         paintImage(canvas: canvas, rect: rect, image: source, fit: BoxFit.cover, filterQuality: FilterQuality.low);
@@ -201,10 +220,10 @@ abstract class _CachedBlurBackgroundState<T extends StatefulWidget> extends Stat
         _blurred?.dispose();
         _blurred = image;
         _builtSize = size;
-        _builtRevision = service.wallpaperRevision;
-        _builtGradientId = provider == null ? service.gradient.uuid : null;
-        _builtSigma = sigma;
-        _builtCustomKey = customImageKey;
+        _builtRevision = revision;
+        _builtGradientId = gradientId;
+        _builtSigma = builtSigma;
+        _builtCustomKey = customKey;
       });
     } finally {
       _building = false;

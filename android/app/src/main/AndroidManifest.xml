@@ -125,7 +125,7 @@
                 android:resource="@xml/screensaver" />
         </service>
 
-        <!-- Phone camera: streams a phone's camera over adb (scrcpy server). Own tile in the TV's app list. -->
+        <!-- Phone camera: shows the Tazama Link phone app's camera/screen over the LAN (camera-app/PROTOCOL.md). Own tile in the TV's app list. -->
         <activity
             android:name=".PhoneCameraActivity"
             android:exported="true"
@@ -162,6 +162,19 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:taskAffinity="${applicationId}.web"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+        <!-- Private web shortcuts: separate process and WebView profile from the kept sign-ins. -->
+        <activity
+            android:name=".WebShortcutPrivateActivity"
+            android:process=":webprivate"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.webprivate"
             android:hardwareAccelerated="true"
             android:screenOrientation="landscape"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode"

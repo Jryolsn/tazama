@@ -9,6 +9,11 @@ how to work in this repo: `AGENT.md`.
 - Signing (2026-12-12): CI adds a private key (GitHub secrets) on top of the public sideload key via a v3 lineage,
   so devices update in place and then reject the old key. Owner runs `tools/signing/create-release-key.sh` once;
   rollout steps in `docs/signing.md`. Actions pinned by SHA, only `publish` has write access.
+- Link protocol v2 (2026-12-12, code review LNK-01/02/05/07): code pairing no longer sends the TV key; it runs ECDH
+  and gives the phone its own key (`pkey.<phoneId>` on the TV), and the TV only tries the code with phones that
+  advertise `pair=1`. Both sides now prove the key (labelled MACs, `TZC2`/`TZW2`), handshakes are pooled with a
+  5 s deadline, and message sizes are capped. v1 is rejected, so the TV app and Tazama Link must be updated together;
+  the first v2 start replaces the old TV key and every phone must pair again (QR or code). Not yet tested on the TV.
 - Web shortcuts (2026-11-28): Settings > Web shortcuts adds a website as an app with its own name (package name
   `tazama.web.<id>`, stored as JSON in `web_shortcuts`, merged into the app sync in `AppsService`, site icon fetched
   to `web_icons/`). Opens in `WebShortcutActivity` (own `:web` process and WebView data dir): D-pad pointer, OK clicks,
