@@ -1,7 +1,7 @@
 # HA-05: Mediapanelen väntar på anslutningstest innan den visas, och kan starta dold efter Back
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #44, kontrollera på TV)
 > Allvarlighet: **high**
 > Område: Home Assistant/mediapanel
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

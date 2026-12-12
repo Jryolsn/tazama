@@ -35,10 +35,10 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [~] | [BLD-01](BLD-01-signeringsnyckel-i-repot-med-kant-losenord.md) | Signeringsnyckeln ligger i repot med lösenordet `android` | Build/CI |
 | [x] | [CORE-01](CORE-01-hidden-app-reappears-unhide-lost.md) | Dold app dyker upp igen efter uppdatering, och "visa" fungerar inte förrän omstart | Flutter-kärna |
 | [x] | [CORE-03](CORE-03-bakgrund-byggs-om-och-video-startar-om.md) | Bakgrunden byggs om i onödan – videobakgrund startar om varje minut och vid varje inställningsändring | Flutter-kärna |
-| [ ] | [HA-01](HA-01-fullscreen-routes-survive-panel-close.md) | Helskärmskamera och dashboard ligger kvar när mediapanelen stängs | Home Assistant/mediapanel |
-| [ ] | [HA-02](HA-02-snapshot-image-cache-bloat.md) | Kamerabilder fyller bildcachen (unik URL per uppdatering, full upplösning) | Home Assistant/mediapanel |
-| [ ] | [HA-03](HA-03-camera-view-controller-leak.md) | HaCameraView läcker VideoPlayerController när live slås av och på snabbt | Home Assistant/mediapanel |
-| [ ] | [HA-05](HA-05-panel-open-waits-on-test-and-runs-hidden.md) | Mediapanelen väntar på anslutningstest innan den visas, och kan starta dold efter Back | Home Assistant/mediapanel |
+| [x] | [HA-01](HA-01-fullscreen-routes-survive-panel-close.md) | Helskärmskamera och dashboard ligger kvar när mediapanelen stängs | Home Assistant/mediapanel |
+| [x] | [HA-02](HA-02-snapshot-image-cache-bloat.md) | Kamerabilder fyller bildcachen (unik URL per uppdatering, full upplösning) | Home Assistant/mediapanel |
+| [x] | [HA-03](HA-03-camera-view-controller-leak.md) | HaCameraView läcker VideoPlayerController när live slås av och på snabbt | Home Assistant/mediapanel |
+| [x] | [HA-05](HA-05-panel-open-waits-on-test-and-runs-hidden.md) | Mediapanelen väntar på anslutningstest innan den visas, och kan starta dold efter Back | Home Assistant/mediapanel |
 | [x] | [LNK-02](LNK-02-ensidig-autentisering-och-hmac-orakel.md) | Ensidig autentisering och samma HMAC i båda riktningar gör det möjligt att se telefonens kamera och mata TV:n med falsk bild | Tazama Link |
 | [x] | [UI-01](UI-01-media-picker-fullres-decode.md) | TvMediaPicker avkodar foton i full upplösning och kör setState efter dispose | Flutter-UI |
 
@@ -60,7 +60,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [ ] | [CORE-04](CORE-04-sjalvuppdateraren-kan-installera-fel-apk.md) | Självuppdateraren kan välja fel APK (Tazama Link) och saknar timeout, storleks- och integritetskontroll | Flutter-kärna |
 | [ ] | [CORE-05](CORE-05-bildspel-utan-timeout-och-overlappande-hamtningar.md) | Unsplash/Reddit-bildspel saknar timeout, kan köra överlappande hämtningar och laddar originalbilder i RAM | Flutter-kärna |
 | [ ] | [CORE-06](CORE-06-watch-next-postercache-vaxer-och-fel-provas-aldrig-om.md) | Watch Next – postercachen växer utan gräns och misslyckade affischer prövas aldrig igen | Flutter-kärna |
-| [ ] | [HA-04](HA-04-stream-errors-frozen-live.md) | Tappad kameraström visar fryst bild med "LIVE", ingen återanslutning; specialtecken i lösenord bryter | Home Assistant/mediapanel |
+| [x] | [HA-04](HA-04-stream-errors-frozen-live.md) | Tappad kameraström visar fryst bild med "LIVE", ingen återanslutning; specialtecken i lösenord bryter | Home Assistant/mediapanel |
 | [ ] | [HA-06](HA-06-notice-listener-auth-and-config-changes.md) | Notislyssnaren försöker om ogiltig token för evigt och märker inte ändrad adress/token | Home Assistant/mediapanel |
 | [ ] | [HA-07](HA-07-spurious-notices-from-unavailable.md) | Falska sensornotiser när en sensor går från "unavailable" till "on" (HA-omstart, integration laddas om) | Home Assistant/mediapanel |
 | [ ] | [HA-08](HA-08-states-polling-heavy-and-racy.md) | Panelen hämtar hela /api/states var 4:e sekund utan skydd mot överlappande svar | Home Assistant/mediapanel |

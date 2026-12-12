@@ -1,7 +1,7 @@
 # HA-04: Tappad kameraström visar fryst bild med "LIVE", ingen återanslutning; specialtecken i lösenord bryter
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #44)
 > Allvarlighet: **medium**
 > Område: Home Assistant/mediapanel
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

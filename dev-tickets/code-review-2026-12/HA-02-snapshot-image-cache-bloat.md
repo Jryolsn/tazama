@@ -1,7 +1,7 @@
 # HA-02: Kamerabilder fyller bildcachen (unik URL per uppdatering, full upplösning)
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #44, kontrollera på TV)
 > Allvarlighet: **high**
 > Område: Home Assistant/mediapanel
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

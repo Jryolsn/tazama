@@ -1,7 +1,7 @@
 # HA-03: HaCameraView läcker VideoPlayerController när live slås av och på snabbt
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #44)
 > Allvarlighet: **high**
 > Område: Home Assistant/mediapanel
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

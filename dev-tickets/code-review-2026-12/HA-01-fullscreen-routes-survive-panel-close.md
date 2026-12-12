@@ -1,7 +1,7 @@
 # HA-01: Helskärmskamera och dashboard ligger kvar när mediapanelen stängs
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #44, kontrollera på TV)
 > Allvarlighet: **high**
 > Område: Home Assistant/mediapanel
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
