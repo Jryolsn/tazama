@@ -94,8 +94,8 @@ android {
                 keyAlias alias
                 keyPassword keyPass
             } else if (System.getenv('SIDELOAD_SIGNING') == 'true') {
-                // Jryolsn fork: fixed, non-secret key for sideloading to our own TV, so every
-                // CI build can update the previous one in place.
+                // Old public sideload key. CI adds the private Tazama key on top through a v3
+                // signing lineage (.github/scripts/sign-rotated.sh, docs/signing.md).
                 storeFile file('sideload.keystore')
                 storePassword 'android'
                 keyAlias 'sideload'
