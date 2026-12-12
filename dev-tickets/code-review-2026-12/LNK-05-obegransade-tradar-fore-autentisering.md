@@ -1,7 +1,7 @@
 # LNK-05: En tråd per inkommande anslutning före autentisering – vem som helst på nätet kan tömma minnet i launchern och i Tazama Link
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #36)
 > Allvarlighet: **medium**
 > Område: Tazama Link
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

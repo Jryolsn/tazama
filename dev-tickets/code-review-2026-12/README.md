@@ -24,7 +24,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 
 | Done | ID | Title | Area |
 | --- | --- | --- | --- |
-| [ ] | [LNK-01](LNK-01-tv-nyckel-i-klartext-vid-kodparkoppling.md) | Kodparkoppling skickar TV-nyckeln i klartext till alla Tazama Link-enheter på nätet | Tazama Link |
+| [x] | [LNK-01](LNK-01-tv-nyckel-i-klartext-vid-kodparkoppling.md) | Kodparkoppling skickar TV-nyckeln i klartext till alla Tazama Link-enheter på nätet | Tazama Link |
 
 ## High
 
@@ -39,7 +39,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [ ] | [HA-02](HA-02-snapshot-image-cache-bloat.md) | Kamerabilder fyller bildcachen (unik URL per uppdatering, full upplösning) | Home Assistant/mediapanel |
 | [ ] | [HA-03](HA-03-camera-view-controller-leak.md) | HaCameraView läcker VideoPlayerController när live slås av och på snabbt | Home Assistant/mediapanel |
 | [ ] | [HA-05](HA-05-panel-open-waits-on-test-and-runs-hidden.md) | Mediapanelen väntar på anslutningstest innan den visas, och kan starta dold efter Back | Home Assistant/mediapanel |
-| [ ] | [LNK-02](LNK-02-ensidig-autentisering-och-hmac-orakel.md) | Ensidig autentisering och samma HMAC i båda riktningar gör det möjligt att se telefonens kamera och mata TV:n med falsk bild | Tazama Link |
+| [x] | [LNK-02](LNK-02-ensidig-autentisering-och-hmac-orakel.md) | Ensidig autentisering och samma HMAC i båda riktningar gör det möjligt att se telefonens kamera och mata TV:n med falsk bild | Tazama Link |
 | [ ] | [UI-01](UI-01-media-picker-fullres-decode.md) | TvMediaPicker avkodar foton i full upplösning och kör setState efter dispose | Flutter-UI |
 
 ## Medium
@@ -67,7 +67,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [ ] | [HA-09](HA-09-token-in-webview-storage-and-backup.md) | HA-token kopieras i klartext till WebView-lagringen, raderas aldrig och följer med i backup | Home Assistant/mediapanel |
 | [ ] | [LNK-03](LNK-03-overtagen-anslutning-laecker-kodare.md) | När en ny TV-anslutning tar över stoppas inte den gamla källan – kodare, ytor och drain-trådar läcker | Tazama Link |
 | [ ] | [LNK-04](LNK-04-ingen-keepalive-omanslutning-var-8-sekund.md) | Ingen keepalive – TV:n återansluter var 8:e sekund när telefonen är pausad, och telefonen märker inte en försvunnen TV | Tazama Link |
-| [ ] | [LNK-05](LNK-05-obegransade-tradar-fore-autentisering.md) | En tråd per inkommande anslutning före autentisering – vem som helst på nätet kan tömma minnet i launchern och i Tazama Link | Tazama Link |
+| [x] | [LNK-05](LNK-05-obegransade-tradar-fore-autentisering.md) | En tråd per inkommande anslutning före autentisering – vem som helst på nätet kan tömma minnet i launchern och i Tazama Link | Tazama Link |
 | [ ] | [UI-02](UI-02-desktop-additem-home-page-shift.md) | Ny sida från "Add widget" flyttar hemsidan till fel sida | Flutter-UI |
 | [ ] | [UI-03](UI-03-desktop-pages-json-robustness.md) | desktop_pages tål inte trasig JSON och "spökwidgetar" låser en sida | Flutter-UI |
 | [ ] | [UI-04](UI-04-blur-snapshot-fullres-and-stale.md) | Taskbarens blur-snapshot avkodar bakgrunden i full upplösning och kan fastna på gammal bakgrund | Flutter-UI |
@@ -86,7 +86,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [ ] | [CORE-07](CORE-07-databas-migreringar-och-arc-rester.md) | Småfel i kärnan – otestade DB-migreringar v6-v10, SQLite på huvudisolaten och Arc-rester | Flutter-kärna |
 | [ ] | [HA-10](HA-10-url-and-error-handling-nits.md) | Småfel i URL-hantering och felvisning för Home Assistant | Home Assistant/mediapanel |
 | [ ] | [LNK-06](LNK-06-servrarnas-livscykel-kantfall.md) | Livscykel-kantfall i Link-servrarna – läckt port/NSD-registrering, ingen omstart efter nätfel, fel socket stängs | Tazama Link |
-| [ ] | [LNK-07](LNK-07-protocol-md-avviker-fran-koden.md) | PROTOCOL.md avviker från koden och en gammal scrcpy-kommentar ligger kvar i manifestet | Tazama Link |
+| [x] | [LNK-07](LNK-07-protocol-md-avviker-fran-koden.md) | PROTOCOL.md avviker från koden och en gammal scrcpy-kommentar ligger kvar i manifestet | Tazama Link |
 | [ ] | [UI-08](UI-08-async-mounted-robustness.md) | Saknade mounted-kontroller och try/finally i asynkrona UI-flöden (skrivbord, AppCard, taskbar) | Flutter-UI |
 | [ ] | [UI-09](UI-09-ui-dead-code-arc-leftovers.md) | Död kod och Arc-rester i UI (AppCard-highlight, CachedBlurLayer, fasta inställningar) | Flutter-UI |
 

@@ -1,7 +1,7 @@
 # LNK-07: PROTOCOL.md avviker från koden och en gammal scrcpy-kommentar ligger kvar i manifestet
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #36)
 > Allvarlighet: **low**
 > Område: Tazama Link
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
@@ -69,3 +69,7 @@
 
 - [ ] Granskning: läs `PROTOCOL.md` och jämför mot koden enligt listan ovan.
 - [ ] Bygg TV-appen (`./gradlew :app:assembleDebug` i `android/`) – endast en kommentar ändras, ska inte påverka.
+
+## Utfall
+
+2026-12-12, PR #36: `T_PING` togs bort i stället för att dokumenteras.

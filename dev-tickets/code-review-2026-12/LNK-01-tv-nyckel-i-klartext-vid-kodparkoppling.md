@@ -1,7 +1,7 @@
 # LNK-01: Kodparkoppling skickar TV-nyckeln i klartext till alla Tazama Link-enheter på nätet
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #36)
 > Allvarlighet: **critical**
 > Område: Tazama Link
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
@@ -98,3 +98,7 @@ Konsekvenser:
 - [ ] Kodparkoppling med en riktig telefon fungerar fortfarande (TV:n visar bilden efter inmatad kod).
 - [ ] Ett skript som gör 4 felaktiga läge-2-försök: det 4:e nekas även med rätt kod, telefonen visar att koden måste anges igen.
 - [ ] QR-parkoppling oförändrad.
+
+## Utfall
+
+2026-12-12, PR #36: TV-nyckeln roteras en gång vid första start med protokoll v2 (`tv_id` behålls). Alla telefoner måste parkopplas på nytt.

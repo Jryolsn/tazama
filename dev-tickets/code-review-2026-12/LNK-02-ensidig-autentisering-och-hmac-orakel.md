@@ -1,7 +1,7 @@
 # LNK-02: Ensidig autentisering och samma HMAC i båda riktningar gör det möjligt att se telefonens kamera och mata TV:n med falsk bild
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #36)
 > Allvarlighet: **high**
 > Område: Tazama Link
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
