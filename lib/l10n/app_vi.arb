@@ -26,6 +26,7 @@
   "launcherSections": "Các mục trên màn hình chính",
   "layout": "Bố cục",
   "loading": "Đang tải",
+  "loadingAppsFailed": "Không thể tải ứng dụng. Đang thử lại...",
   "manual": "Thủ công",
   "modifySection": "Chỉnh sửa mục",
   "name": "Tên",

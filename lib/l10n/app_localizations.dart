@@ -256,6 +256,12 @@ abstract class AppLocalizations {
   /// **'Loading'**
   String get loading;
 
+  /// No description provided for @loadingAppsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the apps. Trying again...'**
+  String get loadingAppsFailed;
+
   /// No description provided for @manual.
   ///
   /// In en, this message translates to:

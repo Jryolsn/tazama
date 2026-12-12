@@ -90,6 +90,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loading => 'Loading';
 
   @override
+  String get loadingAppsFailed => 'Could not load the apps. Trying again...';
+
+  @override
   String get manual => 'Manual';
 
   @override

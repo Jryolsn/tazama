@@ -138,4 +138,51 @@ void main() {
     final service = DesktopService(await SharedPreferences.getInstance());
     expect(service.sizesThatFit('b'), [(1, 1), (2, 1), (2, 2)]);
   });
+
+  test('adding to a full page before the home page keeps the home page', () async {
+    SharedPreferences.setMockInitialValues({
+      'desktop_pages': '[[{"id":"a","type":"clock","w":4,"h":2}],[{"id":"b","type":"clock"}]]',
+      'desktop_home_page': 1,
+    });
+    final service = DesktopService(await SharedPreferences.getInstance());
+    expect(await service.addItem(0, DesktopWidgetType.app, size: (1, 1), ref: 'pkg'), 1);
+    expect(service.homePage, 2);
+    expect(service.pages[service.homePage].single.id, 'b');
+  });
+
+  test('a bad widget is skipped without losing the other pages', () async {
+    SharedPreferences.setMockInitialValues({
+      'desktop_pages': '[[{"id":"a","type":"clock","ref":5,"w":"x"}],"oops",[{"id":"b","type":"app","ref":"pkg"}]]',
+    });
+    final service = DesktopService(await SharedPreferences.getInstance());
+    expect(service.pages.length, 2);
+    expect(service.pages[0].single.ref, isNull);
+    expect(service.pages[1].single.ref, 'pkg');
+  });
+
+  test('unreadable pages are backed up before anything is overwritten', () async {
+    SharedPreferences.setMockInitialValues({'desktop_pages': '{not json'});
+    final prefs = await SharedPreferences.getInstance();
+    final service = DesktopService(prefs);
+    expect(prefs.getString('desktop_pages_backup'), '{not json');
+    await service.addItem(0, DesktopWidgetType.clock, size: (1, 1));
+    expect(prefs.getString('desktop_pages_backup'), '{not json');
+  });
+
+  test('widgets that do not fit move to a new page and duplicate ids get new ones', () async {
+    SharedPreferences.setMockInitialValues({
+      'desktop_pages': '[[{"id":"a","type":"clock","w":4,"h":2},{"id":"b","type":"clock","w":4,"h":2}],'
+          '[{"id":"a","type":"clock"}]]',
+      'desktop_home_page': 1,
+    });
+    final service = DesktopService(await SharedPreferences.getInstance());
+    expect(service.pages.length, 3);
+    expect(service.pages[0].single.id, 'a');
+    expect(service.pages[1].single.id, 'b');
+    expect(service.pages[2].single.id, isNot('a'));
+    expect(service.homePage, 2);
+    for (final page in service.pages) {
+      expect(desktopPageFits(page), isTrue);
+    }
+  });
 }

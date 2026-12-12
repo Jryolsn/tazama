@@ -29,7 +29,7 @@ class FLauncherChannel {
 
   Future<List<Map<dynamic, dynamic>>> getApplications() async {
     List<Map<dynamic, dynamic>>? applications = await _methodChannel.invokeListMethod("getApplications");
-    return applications!;
+    return applications ?? [];
   }
 
   Future<Uint8List> getApplicationBanner(String packageName) async {
