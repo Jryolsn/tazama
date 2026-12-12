@@ -34,7 +34,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [ ] | [AND-02](AND-02-webbgenvag-rensar-alla-inloggningar.md) | En webbgenväg utan "behåll data" loggar ut alla andra webbgenvägar | TV-app native |
 | [ ] | [BLD-01](BLD-01-signeringsnyckel-i-repot-med-kant-losenord.md) | Signeringsnyckeln ligger i repot med lösenordet `android` | Build/CI |
 | [ ] | [CORE-01](CORE-01-hidden-app-reappears-unhide-lost.md) | Dold app dyker upp igen efter uppdatering, och "visa" fungerar inte förrän omstart | Flutter-kärna |
-| [ ] | [CORE-03](CORE-03-bakgrund-byggs-om-och-video-startar-om.md) | Bakgrunden byggs om i onödan – videobakgrund startar om varje minut och vid varje inställningsändring | Flutter-kärna |
+| [x] | [CORE-03](CORE-03-bakgrund-byggs-om-och-video-startar-om.md) | Bakgrunden byggs om i onödan – videobakgrund startar om varje minut och vid varje inställningsändring | Flutter-kärna |
 | [ ] | [HA-01](HA-01-fullscreen-routes-survive-panel-close.md) | Helskärmskamera och dashboard ligger kvar när mediapanelen stängs | Home Assistant/mediapanel |
 | [ ] | [HA-02](HA-02-snapshot-image-cache-bloat.md) | Kamerabilder fyller bildcachen (unik URL per uppdatering, full upplösning) | Home Assistant/mediapanel |
 | [ ] | [HA-03](HA-03-camera-view-controller-leak.md) | HaCameraView läcker VideoPlayerController när live slås av och på snabbt | Home Assistant/mediapanel |
@@ -70,7 +70,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [x] | [LNK-05](LNK-05-obegransade-tradar-fore-autentisering.md) | En tråd per inkommande anslutning före autentisering – vem som helst på nätet kan tömma minnet i launchern och i Tazama Link | Tazama Link |
 | [ ] | [UI-02](UI-02-desktop-additem-home-page-shift.md) | Ny sida från "Add widget" flyttar hemsidan till fel sida | Flutter-UI |
 | [ ] | [UI-03](UI-03-desktop-pages-json-robustness.md) | desktop_pages tål inte trasig JSON och "spökwidgetar" låser en sida | Flutter-UI |
-| [ ] | [UI-04](UI-04-blur-snapshot-fullres-and-stale.md) | Taskbarens blur-snapshot avkodar bakgrunden i full upplösning och kan fastna på gammal bakgrund | Flutter-UI |
+| [x] | [UI-04](UI-04-blur-snapshot-fullres-and-stale.md) | Taskbarens blur-snapshot avkodar bakgrunden i full upplösning och kan fastna på gammal bakgrund | Flutter-UI |
 | [ ] | [UI-05](UI-05-desktop-live-backdrop-blur.md) | Skrivbordets "Blur"-stil kör levande BackdropFilter per widget varje frame | Flutter-UI |
 | [ ] | [UI-06](UI-06-desktop-ha-polling.md) | Skrivbordet hämtar alla Home Assistant-tillstånd var 5:e sekund, överlappande och utan backoff | Flutter-UI |
 | [ ] | [UI-07](UI-07-clock-not-minute-aligned.md) | Klockan i statusraden och på skrivbordet kan ligga upp till en minut efter | Flutter-UI |

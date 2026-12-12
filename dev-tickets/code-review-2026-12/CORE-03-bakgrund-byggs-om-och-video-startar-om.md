@@ -1,7 +1,7 @@
 # CORE-03: Bakgrunden byggs om i onödan – videobakgrund startar om varje minut och vid varje inställningsändring
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #35)
 > Allvarlighet: **high**
 > Område: Flutter-kärna
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
