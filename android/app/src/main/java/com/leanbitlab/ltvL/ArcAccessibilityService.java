@@ -61,10 +61,13 @@ public class ArcAccessibilityService extends AccessibilityService {
     private static final String QUICK_PANEL = "com.omeda.arc.QuickPanel";
     private static final String VPN_GATE = "com.omeda.arc.VpnGate";
     private static final String HOME_SCREEN = "com.omeda.arc.MainActivity";
+    private static final String WEB_SHORTCUT = "com.omeda.arc.WebShortcut";
     private static final long RECHECK_MS = 30_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String foreground;
+    /** A web shortcut handles Back itself (hold Back closes it), so the service leaves Back alone there. */
+    private boolean webShortcutInFront;
     private String gatedPackage;
     private long gatedAt;
     private String vpnGatedPackage;
@@ -262,6 +265,12 @@ public class ArcAccessibilityService extends AccessibilityService {
             return;
         }
         if (replaceStockHome(pkg, cls)) return;
+        boolean ownApp = pkg.equals(getPackageName());
+        if (ownApp && cls.startsWith(WEB_SHORTCUT)) {
+            webShortcutInFront = true;
+            return;
+        }
+        if (!ownApp || cls.startsWith(HOME_SCREEN)) webShortcutInFront = false;
         // Arc's own overlays (VPN note, dim layer, Flutter views) aren't an app change; only its home screen is.
         if (pkg.equals(getPackageName()) && !cls.startsWith(HOME_SCREEN)) return;
         boolean entered = !pkg.equals(foreground);
@@ -454,8 +463,12 @@ public class ArcAccessibilityService extends AccessibilityService {
         showPanel();
     };
 
-    /** Holding Back opens the quick panel; a normal press is sent as Back on release. */
+    /** Holding Back opens the quick panel (except in web shortcuts); a normal press is sent as Back on release. */
     private boolean onBackKey(KeyEvent event) {
+        if (webShortcutInFront) {
+            handler.removeCallbacks(backLongPress);
+            return false;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() == 0) {
                 backLongPressed = false;

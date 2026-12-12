@@ -32,9 +32,10 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 /**
- * Opens a web shortcut in a bare WebView driven by the remote. Runs in its own process with its
- * own WebView data directory. Nothing is kept after closing unless "keep sign-ins" is on, and even
- * then only cookies and site storage survive (no cache, history or form data).
+ * Opens a web shortcut in a bare WebView driven by the remote. Shortcuts with "keep sign-ins" run
+ * here, in their own process and WebView profile; private shortcuts run in
+ * {@link WebShortcutPrivateActivity}, whose profile is wiped on open and close without touching
+ * the kept sign-ins.
  */
 public class WebShortcutActivity extends Activity implements VpnGuard.Listener {
     public static final String EXTRA_URL = "url";
@@ -60,6 +61,7 @@ public class WebShortcutActivity extends Activity implements VpnGuard.Listener {
 
     private boolean keepData;
     private boolean vpnGuarded;
+    private String shortcutPackage;
     private boolean cursorMode = true;
     private float cursorX;
     private float cursorY;
@@ -78,7 +80,7 @@ public class WebShortcutActivity extends Activity implements VpnGuard.Listener {
         super.onCreate(savedInstanceState);
         if (!dataDirSet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
-                WebView.setDataDirectorySuffix("webshortcuts");
+                WebView.setDataDirectorySuffix(dataDirectorySuffix());
             } catch (IllegalStateException ignored) {
                 // WebView already started in this process
             }
@@ -88,12 +90,9 @@ public class WebShortcutActivity extends Activity implements VpnGuard.Listener {
         density = getResources().getDisplayMetrics().density;
 
         Intent intent = getIntent();
-        keepData = intent.getBooleanExtra(EXTRA_KEEP_DATA, false);
-        vpnGuarded = intent.getBooleanExtra(EXTRA_VPN_GUARDED, false);
-        if (vpnGuarded) {
-            VpnGuard.start(this);
-            VpnGuard.addListener(this);
-        }
+        keepData = keepsData();
+        shortcutPackage = intent.getStringExtra(EXTRA_PACKAGE);
+        setVpnGuarded(intent.getBooleanExtra(EXTRA_VPN_GUARDED, false));
         String name = intent.getStringExtra(EXTRA_NAME);
         if (name != null) setTitle(name);
 
@@ -142,6 +141,37 @@ public class WebShortcutActivity extends Activity implements VpnGuard.Listener {
         if (url != null) webView.loadUrl(url);
     }
 
+    /** WebView allows one data directory per process, so each profile has its own process. */
+    protected String dataDirectorySuffix() {
+        return "webshortcuts";
+    }
+
+    protected boolean keepsData() {
+        return true;
+    }
+
+    private void setVpnGuarded(boolean guarded) {
+        if (guarded == vpnGuarded) return;
+        vpnGuarded = guarded;
+        if (guarded) {
+            VpnGuard.start(this);
+            VpnGuard.addListener(this);
+        } else {
+            VpnGuard.removeListener(this);
+        }
+    }
+
+    private void applyUserAgent(WebSettings s, boolean desktop) {
+        if (!desktop) {
+            s.setUserAgentString(null);
+            return;
+        }
+        s.setUserAgentString(WebSettings.getDefaultUserAgent(this)
+                .replaceAll("\\(Linux; Android [^)]*\\)", "(X11; Linux x86_64)")
+                .replace(" Mobile", "")
+                .replaceAll(" wv\\)", ")"));
+    }
+
     private void configure(WebView view, boolean desktop) {
         WebSettings s = view.getSettings();
         s.setJavaScriptEnabled(true);
@@ -156,12 +186,7 @@ public class WebShortcutActivity extends Activity implements VpnGuard.Listener {
         s.setBuiltInZoomControls(false);
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(desktop);
-        if (desktop) {
-            s.setUserAgentString(s.getUserAgentString()
-                    .replaceAll("\\(Linux; Android [^)]*\\)", "(X11; Linux x86_64)")
-                    .replace(" Mobile", "")
-                    .replaceAll(" wv\\)", ")"));
-        }
+        applyUserAgent(s, desktop);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, keepData);
 
@@ -413,6 +438,21 @@ public class WebShortcutActivity extends Activity implements VpnGuard.Listener {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        // The activity is reused across shortcuts, so take over the new shortcut's settings too.
+        String pkg = intent.getStringExtra(EXTRA_PACKAGE);
+        boolean otherShortcut = pkg == null ? shortcutPackage != null : !pkg.equals(shortcutPackage);
+        shortcutPackage = pkg;
+        if (otherShortcut && !keepData) {
+            webView.stopLoading();
+            webView.clearCache(true);
+            clearSiteData();
+        }
+        setVpnGuarded(intent.getBooleanExtra(EXTRA_VPN_GUARDED, false));
+        String name = intent.getStringExtra(EXTRA_NAME);
+        if (name != null) setTitle(name);
+        boolean desktop = intent.getBooleanExtra(EXTRA_DESKTOP, false);
+        webView.getSettings().setLoadWithOverviewMode(desktop);
+        applyUserAgent(webView.getSettings(), desktop);
         String url = intent.getStringExtra(EXTRA_URL);
         if (url != null) {
             webView.loadUrl(url);
@@ -446,11 +486,12 @@ public class WebShortcutActivity extends Activity implements VpnGuard.Listener {
         if (webView != null) {
             webView.stopLoading();
             webView.clearHistory();
-            webView.clearCache(true);
             webView.clearFormData();
             if (keepData) {
+                // The HTTP cache stays so the next start is quicker on the slow device.
                 CookieManager.getInstance().flush();
             } else {
+                webView.clearCache(true);
                 clearSiteData();
             }
             root.removeView(webView);
