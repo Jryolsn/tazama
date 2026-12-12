@@ -17,6 +17,24 @@ import 'package:provider/provider.dart';
 /// Live Home Assistant states for the widgets on the shown page, keyed by entity id.
 typedef HaStates = ValueNotifier<Map<String, HaEntity>>;
 
+/// Puts [snapshot] into [states], keeping the old map (and so skipping rebuilds) when nothing changed.
+void mergeHaSnapshot(HaStates states, HaSnapshot snapshot) {
+  final old = states.value;
+  var changed = false;
+  final next = Map<String, HaEntity>.of(old);
+  snapshot.entities.forEach((id, entity) {
+    final before = old[id];
+    if (before == null || !before.sameAs(entity)) {
+      next[id] = entity;
+      changed = true;
+    }
+  });
+  for (final id in snapshot.missing) {
+    if (next.remove(id) != null) changed = true;
+  }
+  if (changed) states.value = next;
+}
+
 String desktopTypeName(DesktopWidgetType type) => switch (type) {
       DesktopWidgetType.clock => 'Clock',
       DesktopWidgetType.camera => 'Camera',
@@ -62,8 +80,8 @@ Future<void> activateDesktopItem(BuildContext context, DesktopItem item, HaState
       final entity = haStates.value[item.ref];
       if (entity == null) return;
       if (await ha.runPrimaryAction(entity)) {
-        final fresh = await ha.fetchStates();
-        if (fresh != null) haStates.value = {for (final e in fresh) e.entityId: e};
+        final fresh = await ha.fetchStatesOf([entity.entityId]);
+        if (fresh != null) mergeHaSnapshot(haStates, fresh);
       }
     case DesktopWidgetType.app:
       final app = _appOf(context, item.ref);
