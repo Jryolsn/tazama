@@ -1,6 +1,7 @@
 package com.omeda.arc;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 
 import java.nio.charset.StandardCharsets;
@@ -48,6 +49,22 @@ final class AppLockStore {
 
     static Set<String> lockedPackages(Context context) {
         return new HashSet<>(prefs(context).getStringSet(KEY_LOCKED, new HashSet<>()));
+    }
+
+    /**
+     * The PIN screen that must come before a locked app, or null when the app may start right away.
+     * Starting the app through this keeps it from flashing up before the lock screen.
+     */
+    static Intent gateIntent(Context context, String packageName) {
+        if (packageName == null || !hasPin(context) || !isLocked(context, packageName)
+                || isUnlocked(context, packageName)) {
+            return null;
+        }
+        return new Intent(context, PinGateActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(PinActivity.EXTRA_MODE, PinActivity.MODE_GATE)
+                .putExtra(PinActivity.EXTRA_PACKAGE, packageName)
+                .putExtra(PinActivity.EXTRA_LAUNCH, true);
     }
 
     static boolean isLocked(Context context, String packageName) {

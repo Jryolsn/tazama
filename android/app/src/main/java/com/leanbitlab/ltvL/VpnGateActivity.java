@@ -162,7 +162,9 @@ public class VpnGateActivity extends Activity implements VpnGuard.Listener {
                 // nothing to open
             }
         } else {
-            openApp(packageName);
+            // VPN first, then the PIN: a locked app still asks for it before it shows.
+            Intent gate = AppLockStore.gateIntent(this, packageName);
+            if (gate != null) startActivity(gate); else openApp(packageName);
         }
     }
 

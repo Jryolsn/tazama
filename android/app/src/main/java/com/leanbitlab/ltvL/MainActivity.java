@@ -18,6 +18,7 @@
 
 package com.omeda.arc;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -155,10 +156,12 @@ public class MainActivity extends FlutterActivity {
                     result.success(null);
                 }
                 case "openWebShortcut" -> {
-                    Intent web = new Intent(this, WebShortcutActivity.class)
+                    boolean keepData = Boolean.TRUE.equals(call.<Boolean>argument("keepData"));
+                    // Private shortcuts get their own profile so wiping it leaves kept sign-ins alone.
+                    Intent web = new Intent(this, keepData ? WebShortcutActivity.class : WebShortcutPrivateActivity.class)
                             .putExtra(WebShortcutActivity.EXTRA_URL, call.<String>argument("url"))
                             .putExtra(WebShortcutActivity.EXTRA_NAME, call.<String>argument("name"))
-                            .putExtra(WebShortcutActivity.EXTRA_KEEP_DATA, Boolean.TRUE.equals(call.<Boolean>argument("keepData")))
+                            .putExtra(WebShortcutActivity.EXTRA_KEEP_DATA, keepData)
                             .putExtra(WebShortcutActivity.EXTRA_DESKTOP, Boolean.TRUE.equals(call.<Boolean>argument("desktop")));
                     result.success(openWebShortcut(web, call.argument("packageName")));
                 }
@@ -513,13 +516,8 @@ public class MainActivity extends FlutterActivity {
                     .putExtra(VpnGateActivity.EXTRA_LAUNCH, true));
         }
         // A locked app asks for the PIN first, so it never flashes up before the lock screen.
-        if (AppLockStore.isLocked(this, packageName) && !AppLockStore.isUnlocked(this, packageName)
-                && AppLockStore.hasPin(this)) {
-            return tryStartActivity(new Intent(this, PinGateActivity.class)
-                    .putExtra(PinActivity.EXTRA_MODE, PinActivity.MODE_GATE)
-                    .putExtra(PinActivity.EXTRA_PACKAGE, packageName)
-                    .putExtra(PinActivity.EXTRA_LAUNCH, true));
-        }
+        Intent gate = AppLockStore.gateIntent(this, packageName);
+        if (gate != null) return tryStartActivity(gate);
         PackageManager packageManager = getPackageManager();
         Intent intent = packageManager.getLeanbackLaunchIntentForPackage(packageName);
 
@@ -871,8 +869,36 @@ public class MainActivity extends FlutterActivity {
         return items.subList(0, Math.min(items.size(), limit));
     }
 
+    /**
+     * Watch Next rows are written by any installed app, so their intents must not borrow Tazama's
+     * identity: no URI grants, no selector, no component outside the row's own app, nothing of
+     * Tazama's own. Returns null when the intent can't be made safe.
+     */
+    private Intent sanitizeWatchNextIntent(Intent in, String pkg) {
+        if (in == null || pkg == null || pkg.equals(getPackageName())) return null;
+        in.setSelector(null);
+        in.setClipData(null);
+        in.removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        ComponentName component = in.getComponent();
+        if (component != null && !pkg.equals(component.getPackageName())) return null;
+        Uri data = in.getData();
+        if (data != null && "content".equals(data.getScheme()) && data.getAuthority() != null
+                && data.getAuthority().startsWith(getPackageName())) {
+            return null;
+        }
+        in.setPackage(pkg);
+        return in;
+    }
+
     private boolean launchWatchNextItem(String packageName, String contentId, String action) {
         android.util.Log.d("MainActivity", "launchWatchNextItem: packageName=" + packageName + ", contentId=" + contentId + ", action=" + action);
+
+        if (packageName == null || packageName.equals(getPackageName())) return false;
+        // Locked or VPN-guarded apps go through the normal start so their gate screens come first.
+        if (VpnGuard.blocks(this, packageName) || AppLockStore.gateIntent(this, packageName) != null) {
+            return launchApp(packageName);
+        }
 
         // Try to use the intent action/uri from arguments first
         if (action != null && !action.isEmpty()) {
@@ -897,28 +923,23 @@ public class MainActivity extends FlutterActivity {
                     intent = new Intent(action);
                 }
 
-                if (packageName != null) {
-                    intent.setPackage(packageName);
-                    android.util.Log.d("MainActivity", "Set package to: " + packageName);
+                intent = sanitizeWatchNextIntent(intent, packageName);
+                if (intent != null) {
+                    if (contentId != null) {
+                        intent.putExtra("contentId", contentId);
+                    }
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    android.util.Log.d("MainActivity", "Starting activity with intent: " + intent.toUri(0));
+                    if (tryStartActivity(intent)) return true;
+                } else {
+                    android.util.Log.w("MainActivity", "Unsafe Watch Next intent, starting the app instead");
                 }
-                if (contentId != null) {
-                    intent.putExtra("contentId", contentId);
-                    android.util.Log.d("MainActivity", "Added contentId extra: " + contentId);
-                }
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                android.util.Log.d("MainActivity", "Starting activity with intent: " + intent.toUri(0));
-                return tryStartActivity(intent);
             } catch (Exception e) {
                 android.util.Log.e("MainActivity", "Failed to launch with action/uri: " + action, e);
             }
         }
 
         // Fallback to package name
-        if (packageName == null) {
-            android.util.Log.w("MainActivity", "No package name or action available, cannot launch");
-            return false;
-        }
-
         try {
             android.util.Log.d("MainActivity", "Falling back to package launch: " + packageName);
             PackageManager pm = getPackageManager();
