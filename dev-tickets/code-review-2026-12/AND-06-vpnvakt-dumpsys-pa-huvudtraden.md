@@ -1,7 +1,7 @@
 # AND-06: VPN-vakten kör dumpsys, fil-I/O och sleep på huvudtråden vid varje fönsterbyte
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #46)
 > Allvarlighet: **medium**
 > Område: TV-app native
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

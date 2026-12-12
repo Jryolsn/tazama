@@ -1,7 +1,7 @@
 # UI-06: Skrivbordet hämtar alla Home Assistant-tillstånd var 5:e sekund, överlappande och utan backoff
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #46)
 > Allvarlighet: **medium**
 > Område: Flutter-UI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

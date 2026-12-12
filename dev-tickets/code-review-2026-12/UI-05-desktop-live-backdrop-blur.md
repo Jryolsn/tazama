@@ -1,7 +1,7 @@
 # UI-05: Skrivbordets "Blur"-stil kör levande BackdropFilter per widget varje frame
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #46)
 > Allvarlighet: **medium**
 > Område: Flutter-UI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

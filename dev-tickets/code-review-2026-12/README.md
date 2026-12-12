@@ -48,8 +48,8 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | --- | --- | --- | --- |
 | [x] | [AND-03](AND-03-hall-back-i-webbgenvag-oppnar-snabbpanel.md) | "Håll Back för att stänga" i webbgenvägar fungerar inte när tillgänglighetstjänsten är på | TV-app native |
 | [x] | [AND-04](AND-04-tangentloggning-avslojar-pin.md) | Alla fjärrkontrollstryck loggas i release, så PIN/mönster kan läsas ur logcat | TV-app native |
-| [ ] | [AND-05](AND-05-metodkanal-blockerar-huvudtraden.md) | Metodkanalen gör tung I/O och bildkodning på huvudtråden (ANR-risk) | TV-app native |
-| [ ] | [AND-06](AND-06-vpnvakt-dumpsys-pa-huvudtraden.md) | VPN-vakten kör dumpsys, fil-I/O och sleep på huvudtråden vid varje fönsterbyte | TV-app native |
+| [x] | [AND-05](AND-05-metodkanal-blockerar-huvudtraden.md) | Metodkanalen gör tung I/O och bildkodning på huvudtråden (ANR-risk) | TV-app native |
+| [x] | [AND-06](AND-06-vpnvakt-dumpsys-pa-huvudtraden.md) | VPN-vakten kör dumpsys, fil-I/O och sleep på huvudtråden vid varje fönsterbyte | TV-app native |
 | [x] | [AND-07](AND-07-pin-skydd-backup-och-forsoksgrans.md) | App-låsets PIN är svagt skyddad: säkerhetskopieras, snabb hash och försöksgräns som nollställs | TV-app native |
 | [x] | [AND-08](AND-08-vpn-skarmen-startar-last-app-utan-pin.md) | VPN-skärmen startar en låst app utan att fråga efter PIN | TV-app native |
 | [ ] | [BLD-02](BLD-02-obtainium-tv-och-link-i-samma-release.md) | TV- och Link-APK i samma release: Obtainium kan välja fel fil | Build/CI |
@@ -63,7 +63,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [x] | [HA-04](HA-04-stream-errors-frozen-live.md) | Tappad kameraström visar fryst bild med "LIVE", ingen återanslutning; specialtecken i lösenord bryter | Home Assistant/mediapanel |
 | [x] | [HA-06](HA-06-notice-listener-auth-and-config-changes.md) | Notislyssnaren försöker om ogiltig token för evigt och märker inte ändrad adress/token | Home Assistant/mediapanel |
 | [x] | [HA-07](HA-07-spurious-notices-from-unavailable.md) | Falska sensornotiser när en sensor går från "unavailable" till "on" (HA-omstart, integration laddas om) | Home Assistant/mediapanel |
-| [ ] | [HA-08](HA-08-states-polling-heavy-and-racy.md) | Panelen hämtar hela /api/states var 4:e sekund utan skydd mot överlappande svar | Home Assistant/mediapanel |
+| [x] | [HA-08](HA-08-states-polling-heavy-and-racy.md) | Panelen hämtar hela /api/states var 4:e sekund utan skydd mot överlappande svar | Home Assistant/mediapanel |
 | [x] | [HA-09](HA-09-token-in-webview-storage-and-backup.md) | HA-token kopieras i klartext till WebView-lagringen, raderas aldrig och följer med i backup | Home Assistant/mediapanel |
 | [ ] | [LNK-03](LNK-03-overtagen-anslutning-laecker-kodare.md) | När en ny TV-anslutning tar över stoppas inte den gamla källan – kodare, ytor och drain-trådar läcker | Tazama Link |
 | [ ] | [LNK-04](LNK-04-ingen-keepalive-omanslutning-var-8-sekund.md) | Ingen keepalive – TV:n återansluter var 8:e sekund när telefonen är pausad, och telefonen märker inte en försvunnen TV | Tazama Link |
@@ -71,8 +71,8 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [x] | [UI-02](UI-02-desktop-additem-home-page-shift.md) | Ny sida från "Add widget" flyttar hemsidan till fel sida | Flutter-UI |
 | [x] | [UI-03](UI-03-desktop-pages-json-robustness.md) | desktop_pages tål inte trasig JSON och "spökwidgetar" låser en sida | Flutter-UI |
 | [x] | [UI-04](UI-04-blur-snapshot-fullres-and-stale.md) | Taskbarens blur-snapshot avkodar bakgrunden i full upplösning och kan fastna på gammal bakgrund | Flutter-UI |
-| [ ] | [UI-05](UI-05-desktop-live-backdrop-blur.md) | Skrivbordets "Blur"-stil kör levande BackdropFilter per widget varje frame | Flutter-UI |
-| [ ] | [UI-06](UI-06-desktop-ha-polling.md) | Skrivbordet hämtar alla Home Assistant-tillstånd var 5:e sekund, överlappande och utan backoff | Flutter-UI |
+| [x] | [UI-05](UI-05-desktop-live-backdrop-blur.md) | Skrivbordets "Blur"-stil kör levande BackdropFilter per widget varje frame | Flutter-UI |
+| [x] | [UI-06](UI-06-desktop-ha-polling.md) | Skrivbordet hämtar alla Home Assistant-tillstånd var 5:e sekund, överlappande och utan backoff | Flutter-UI |
 | [ ] | [UI-07](UI-07-clock-not-minute-aligned.md) | Klockan i statusraden och på skrivbordet kan ligga upp till en minut efter | Flutter-UI |
 
 ## Low

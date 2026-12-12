@@ -1,7 +1,7 @@
 # HA-08: Panelen hämtar hela /api/states var 4:e sekund utan skydd mot överlappande svar
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #46)
 > Allvarlighet: **medium**
 > Område: Home Assistant/mediapanel
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

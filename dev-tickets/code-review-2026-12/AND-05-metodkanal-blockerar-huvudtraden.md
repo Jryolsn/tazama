@@ -1,7 +1,7 @@
 # AND-05: Metodkanalen gör tung I/O och bildkodning på huvudtråden (ANR-risk)
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #46)
 > Allvarlighet: **medium**
 > Område: TV-app native
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
