@@ -65,6 +65,6 @@ for apk in "$@"; do
     echo "Self-test OK for $(basename "$apk") (output discarded)"
   else
     mv "$out" "$apk"
-    echo "Signed $(basename "$apk"): sideload -> Tazama key (SHA-256 ${new_digest:0:16}...)"
+    echo "::notice::Signed $(basename "$apk") with lineage sideload -> Tazama key (SHA-256 $new_digest)"
   fi
 done
