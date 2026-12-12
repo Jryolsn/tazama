@@ -4,112 +4,71 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   group("isAbiSplitApk", () {
     test("detects ABI-split release assets", () {
-      expect(isAbiSplitApk("arclauncher-1.0.5-arm64-v8a.apk"), isTrue);
-      expect(isAbiSplitApk("arclauncher-1.0.5-armeabi-v7a.apk"), isTrue);
-      expect(isAbiSplitApk("arclauncher-1.0.5-x86_64.apk"), isTrue);
-      expect(isAbiSplitApk("arclauncher-1.0.5-x86.apk"), isTrue);
+      expect(isAbiSplitApk("tazama-tv-1.3.5-arm64-v8a.apk"), isTrue);
+      expect(isAbiSplitApk("tazama-tv-1.3.5-armeabi-v7a.apk"), isTrue);
+      expect(isAbiSplitApk("tazama-tv-1.3.5-x86_64.apk"), isTrue);
+      expect(isAbiSplitApk("tazama-tv-1.3.5-x86.apk"), isTrue);
     });
 
     test("treats universal assets as non-split", () {
-      expect(isAbiSplitApk("arclauncher-1.0.5.apk"), isFalse);
-      expect(isAbiSplitApk("arclauncher.apk"), isFalse);
-      expect(isAbiSplitApk("arc-launcher-universal-release.apk"), isFalse);
+      expect(isAbiSplitApk("tazama-tv-1.3.5.apk"), isFalse);
+      expect(isAbiSplitApk("tazama.apk"), isFalse);
     });
   });
 
   group("pickReleaseApk", () {
-    test("prefers universal APK over ABI splits", () {
-      final picked = pickReleaseApk([
-        {
-          "name": "arclauncher-1.0.5-arm64-v8a.apk",
-          "browser_download_url": "https://example.com/arm64.apk",
-        },
-        {
-          "name": "arclauncher-1.0.5-armeabi-v7a.apk",
-          "browser_download_url": "https://example.com/armeabi.apk",
-        },
-        {
-          "name": "arclauncher-1.0.5.apk",
-          "browser_download_url": "https://example.com/universal.apk",
-        },
-      ]);
+    Map<String, Object> asset(String name, [int size = 100]) =>
+        {"name": name, "browser_download_url": "https://example.com/$name", "size": size};
 
-      expect(picked?.name, "arclauncher-1.0.5.apk");
-      expect(picked?.url, "https://example.com/universal.apk");
+    test("never picks Tazama Link, in either asset order", () {
+      final tv = asset("tazama-1.2.0-armeabi-v7a.apk", 42);
+      final link = asset("tazama-camera-1.2.0-arm64-v8a.apk");
+      for (final assets in [
+        [tv, link],
+        [link, tv],
+      ]) {
+        final picked = pickReleaseApk(assets);
+        expect(picked?.name, "tazama-1.2.0-armeabi-v7a.apk");
+        expect(picked?.size, 42);
+      }
+      expect(pickReleaseApk([asset("tazama-link-1.3.9-dev-arm64-v8a.apk")]), isNull);
     });
 
-    // The release workflow publishes the universal APK twice: version-stamped
-    // (`arclauncher-<tag>.apk`) and as the stable `arclauncher.apk` alias for
-    // TV box Downloader codes. The GitHub API returns assets in ASCII name
-    // order, where '-' (0x2D) sorts before '.' (0x2E). That puts the ABI
-    // splits ahead of the version-stamped universal, and the version-stamped
-    // universal ahead of the alias. The fixture below mirrors that real
-    // response order; the version-stamped universal is what we must keep
-    // resolving so self-updates keep a versioned filename.
-    test("prefers the version-stamped universal over the stable alias", () {
-      final picked = pickReleaseApk([
-        {
-          "name": "arclauncher-1.0.10-arm64-v8a.apk",
-          "browser_download_url": "https://example.com/arm64.apk",
-        },
-        {
-          "name": "arclauncher-1.0.10-armeabi-v7a.apk",
-          "browser_download_url": "https://example.com/armeabi.apk",
-        },
-        {
-          "name": "arclauncher-1.0.10.apk",
-          "browser_download_url": "https://example.com/versioned.apk",
-        },
-        {
-          "name": "arclauncher.apk",
-          "browser_download_url": "https://example.com/alias.apk",
-        },
-      ]);
-
-      expect(picked?.name, "arclauncher-1.0.10.apk");
-      expect(picked?.url, "https://example.com/versioned.apk");
+    test("picks the split for the device ABI and never another ABI", () {
+      final assets = [asset("tazama-tv-1.3.9-arm64-v8a.apk"), asset("tazama-tv-1.3.9-armeabi-v7a.apk")];
+      expect(pickReleaseApk(assets)?.name, "tazama-tv-1.3.9-armeabi-v7a.apk");
+      expect(pickReleaseApk(assets, abi: "arm64-v8a")?.name, "tazama-tv-1.3.9-arm64-v8a.apk");
+      expect(pickReleaseApk([asset("tazama-tv-1.3.9-arm64-v8a.apk")]), isNull);
     });
 
-    // If the API ever stops sorting by name, the alias is picked instead. It is
-    // byte-identical to the version-stamped universal, so the update still
-    // installs; this pins that we degrade to a working APK rather than a split.
-    test("still resolves a valid universal if the alias sorts first", () {
+    test("prefers a universal APK over splits", () {
       final picked = pickReleaseApk([
-        {
-          "name": "arclauncher.apk",
-          "browser_download_url": "https://example.com/alias.apk",
-        },
-        {
-          "name": "arclauncher-1.0.10-arm64-v8a.apk",
-          "browser_download_url": "https://example.com/arm64.apk",
-        },
-        {
-          "name": "arclauncher-1.0.10-armeabi-v7a.apk",
-          "browser_download_url": "https://example.com/armeabi.apk",
-        },
-        {
-          "name": "arclauncher-1.0.10.apk",
-          "browser_download_url": "https://example.com/versioned.apk",
-        },
+        asset("tazama-tv-1.3.9-armeabi-v7a.apk"),
+        asset("tazama-link-1.3.9.apk"),
+        asset("tazama-tv-1.3.9.apk"),
       ]);
-
-      expect(picked?.name, "arclauncher.apk");
-      expect(isAbiSplitApk(picked!.name), isFalse);
+      expect(picked?.name, "tazama-tv-1.3.9.apk");
     });
 
-    test("falls back to first APK when no universal exists", () {
-      final picked = pickReleaseApk([
-        {
-          "name": "arclauncher-1.0.5-arm64-v8a.apk",
-          "browser_download_url": "https://example.com/arm64.apk",
-        },
-        {
-          "name": "arclauncher-1.0.5-armeabi-v7a.apk",
-          "browser_download_url": "https://example.com/armeabi.apk",
-        },
-      ]);
+    test("ignores non-APK and malformed assets", () {
+      expect(
+          pickReleaseApk([
+            "junk",
+            {"name": "tazama-tv-1.3.9.apk"},
+            asset("SHA256SUMS"),
+            asset("tazama-tv-1.3.9-armeabi-v7a.apk"),
+          ])?.name,
+          "tazama-tv-1.3.9-armeabi-v7a.apk");
+    });
+  });
 
-      expect(picked?.name, "arclauncher-1.0.5-arm64-v8a.apk");
+  group("safeApkFileName", () {
+    test("keeps plain APK names and replaces anything else", () {
+      expect(safeApkFileName("tazama-tv-1.3.9-armeabi-v7a.apk", "1.3.9"), "tazama-tv-1.3.9-armeabi-v7a.apk");
+      expect(safeApkFileName("../../evil.apk", "1.3.9"), "evil.apk");
+      expect(safeApkFileName("notes.txt", "1.3.9"), "tazama-1.3.9.apk");
+      expect(safeApkFileName(null, "1.3/9"), "tazama-1.3_9.apk");
+      expect(safeApkFileName(".hidden.apk", "1.3.9"), "tazama-1.3.9.apk");
     });
   });
 

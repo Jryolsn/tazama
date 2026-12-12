@@ -3,7 +3,8 @@
 Streams the phone's camera to Tazama's **Phone camera** view on the TV, over the local Wi-Fi, with low latency
 (hardware H.264, no buffering). The phone waits in the background with the camera off; the TV starts it.
 
-- Install: Obtainium, `https://github.com/Jryolsn/tazama`, include pre-releases, APK filter `camera`.
+- Install: Obtainium, `https://github.com/Jryolsn/tazama`, include pre-releases, release title filter `^Tazama Link`
+  (own releases, only when camera-app/ changes; see `docs/releases.md`).
 - Pair: on the TV open Phone camera, in the app tap **Scan TV code** (or **Enter code instead**).
 - After a phone restart, open the app once (Android only lets a camera service start from a visible app).
 - Show on TV: **Show camera on TV** and **Cast phone screen to TV** wake the TV, no need to open anything there.

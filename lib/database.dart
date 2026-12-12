@@ -106,7 +106,15 @@ class FLauncherDatabase extends _$FLauncherDatabase
         },
         onUpgrade: (migrator, from, to) async {
           if (from <= 1 && to >= 2) {
-            await migrator.alterTable(TableMigration(apps, newColumns: [apps.hidden]));
+            // v1 had a class_name column. Rebuild apps with only the v2 columns; later steps add the rest.
+            await customStatement(
+                "CREATE TABLE apps_new (package_name TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL, PRIMARY KEY (package_name));");
+            await customStatement(
+                "INSERT INTO apps_new (package_name, name, version) SELECT package_name, name, version FROM apps;");
+            // Foreign keys are off during migrations (beforeOpen turns them on), so nothing cascades.
+            await customStatement("DROP TABLE apps;");
+            await customStatement("ALTER TABLE apps_new RENAME TO apps;");
+            await migrator.addColumn(apps, apps.hidden);
           }
           if (from <= 2 && from != 1 && to >= 3) {
             await migrator.addColumn(apps, apps.hidden);
@@ -133,7 +141,7 @@ class FLauncherDatabase extends _$FLauncherDatabase
               await migrator.dropColumn(apps, "sideloaded");
             } catch (_) {}
           }
-          if (from < 8 && to >= 8) {
+          if (from < 8 && to >= 8 && !await _hasColumn("apps", "last_launched_at")) {
             await migrator.addColumn(apps, apps.lastLaunchedAt);
           }
           if (from < 9 && to >= 9) {
@@ -149,6 +157,11 @@ class FLauncherDatabase extends _$FLauncherDatabase
           wasCreated = openingDetails.wasCreated;
         },
       );
+
+  Future<bool> _hasColumn(String table, String column) async {
+    final rows = await customSelect("PRAGMA table_info($table)").get();
+    return rows.any((r) => r.read<String>('name') == column);
+  }
 
   /// Migration: merge "TV Apps" and "Non-TV Apps" into a single "All Apps" category.
   Future<void> _mergeTvAndNonTvCategories() async {
@@ -316,5 +329,5 @@ class FLauncherDatabase extends _$FLauncherDatabase
 DatabaseConnection connect() => DatabaseConnection.delayed(() async {
       final dbFolder = await getApplicationDocumentsDirectory();
       final file = File(path.join(dbFolder.path, 'db.sqlite'));
-      return DatabaseConnection(NativeDatabase(file, logStatements: foundation.kDebugMode));
+      return DatabaseConnection(NativeDatabase.createInBackground(file, logStatements: foundation.kDebugMode));
     }());

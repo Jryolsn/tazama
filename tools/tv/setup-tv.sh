@@ -89,7 +89,7 @@ step_uninstall() {
 step_arc() {
     local apk
     apk="$(mktemp -d)/arc.apk"
-    download_release_apk "$ARC_REPO" "$apk" "$PRERELEASE"
+    download_release_apk "$ARC_REPO" "$apk" "$PRERELEASE" "$TV_APK_REGEX"
     adb -s "$TV" install -r "$apk"
     tv appops set "$ARC" SYSTEM_ALERT_WINDOW allow
     enable_accessibility "$ARC_A11Y"

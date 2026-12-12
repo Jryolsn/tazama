@@ -39,11 +39,6 @@ if (flutterVersionName == null) {
     flutterVersionName = '1.0'
 }
 
-def secretProperties = new Properties()
-secretProperties.setProperty("signing_keystore_password", "${System.getenv('FLAUNCHER_KEYSTORE_PASSWORD')}")
-secretProperties.setProperty("signing_key_password", "${System.getenv('FLAUNCHER_SIGNING_KEY_PASSWORD')}")
-secretProperties.setProperty("signing_key_alias", "${System.getenv('FLAUNCHER_SIGNING_KEY_ALIAS')}")
-
 android {
     flavorDimensions += "store"
 
@@ -104,6 +99,15 @@ android {
         }
     }
 
+    // Without a key the release would come out unsigned; fail with a clear message instead.
+    gradle.taskGraph.whenReady { graph ->
+        def wantsRelease = graph.allTasks.any { it.name ==~ /(?i)(assemble|bundle|package)\w*Release/ }
+        if (wantsRelease && signingConfigs.release.storeFile == null) {
+            throw new GradleException("No release signing key. Set SIDELOAD_SIGNING=true, add storeFile to " +
+                    "local.properties, or provide upload-keystore.jks (see docs/signing.md).")
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix '.debug'
@@ -124,12 +128,11 @@ android {
                 it.startsWith("assemble") && it.endsWith("Release")
             }
             reset()
-            // CI publishes arm-only APKs; local release builds keep x86 for emulators.
-            def releaseAbis = System.getenv("CI") == "true"
-                ? ["arm64-v8a", "armeabi-v7a"]
-                : ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
-            include(*releaseAbis)
-            universalApk true
+            // CI builds only what it publishes: armeabi-v7a. Both Chromecasts (HD boreal and 4K sabrina)
+            // run a 32-bit userland. Local release builds keep every ABI plus a universal APK.
+            def ci = System.getenv("CI") == "true"
+            include(*(ci ? ["armeabi-v7a"] : ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]))
+            universalApk !ci
         }
     }
 

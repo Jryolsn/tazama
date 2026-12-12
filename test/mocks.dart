@@ -77,7 +77,6 @@ class CategoryWithApps extends Category {
         );
 
   Category get category => this;
-  Category get _category => this;
 }
 
 Category fakeCategory({

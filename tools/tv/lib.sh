@@ -18,6 +18,8 @@ ARC="com.jryolsn.tazama"
 ARC_HOME="$ARC/com.omeda.arc.MainActivity"
 ARC_A11Y="$ARC/com.omeda.arc.ArcAccessibilityService"
 ARC_REPO="Jryolsn/tazama"
+# The TV launcher APK; Tazama Link (phone) has its own releases and never matches.
+TV_APK_REGEX='^tazama-(tv-)?[0-9][^/]*-armeabi-v7a\.apk$'
 CASTFIX="com.thayford.castfix"
 CASTFIX_REPO="thayford/castfix"
 STOCK_HOME="com.google.android.apps.tv.launcherx"
@@ -68,9 +70,10 @@ confirm() {
 }
 
 # Downloads the newest APK asset of a GitHub repo's releases to $2. $3=true includes pre-releases.
+# $4 is an optional regex for the asset name.
 download_release_apk() {
-    local repo="$1" out="$2" pre="${3:-false}" url
-    url=$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=20" | python3 "$TOOLS/newest_apk.py" "$pre")
+    local repo="$1" out="$2" pre="${3:-false}" match="${4:-}" url
+    url=$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=50" | python3 "$TOOLS/newest_apk.py" "$pre" "$match")
     [[ -n "$url" ]] || { echo "No APK found in $repo releases." >&2; return 1; }
     echo "Downloading $url"
     curl -fsSL -o "$out" "$url"

@@ -79,10 +79,14 @@ tools/dev/screenshot.sh      # saves .screenshots/tv.png from the dev TV
 - Every push to any branch runs `build-apk.yml`, except pushes that touch only `**.md`,
   `LICENSE`, `NOTICE` or `tools/**` (docs-only changes do not build).
 - Feature branches build only the app they touch (`camera-app/` = Tazama Link, the rest = TV app).
-  `dev` and `main` always build both, so every release carries both APKs.
-- `dev` -> pre-release `v1.3.N-dev` (test TV), `main` -> release (main TV). TVs and phones
-  update through Obtainium pointed at `Jryolsn/tazama`.
-- APKs are signed with `android/app/sideload.keystore` so updates install over each other.
+  A `check` job runs `flutter analyze` and `flutter test` when Dart code or tests change, and always on dev/main.
+- TV and Link have separate releases (`v1.3.N[-dev]` / `link-v1.3.N[-dev]`); on dev/main an app is released only
+  if its files changed since its last release. `dev` -> pre-releases (test TV), `main` -> releases (main TV).
+  Obtainium filters per device and the version scheme: `docs/releases.md`.
+- New DB schema version: dump it with `dart run drift_dev schema dump lib/database.dart drift_schemas/drift_schema_vN.json`,
+  then `dart run drift_dev schema generate --data-classes --companions drift_schemas/ test/generated_migrations/`
+  and extend `test/database_migration_test.dart`.
+- Signing: old sideload key plus the private Tazama key via a v3 lineage, see `docs/signing.md`.
 - PR titles are checked by `lint-pr-title.yml` (Conventional Commits, see CONTRIBUTING.md).
 - Remote `upstream` = meddouribadis/arclauncher for cherry-picking fixes.
 
