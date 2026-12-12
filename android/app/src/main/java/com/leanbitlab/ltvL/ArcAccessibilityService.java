@@ -78,6 +78,10 @@ public class ArcAccessibilityService extends AccessibilityService {
         if (foreground != null) checkVpn(foreground, true);
         stopGuardedInBackground();
     };
+    /** The VPN's app list was read in the background: the open app may now turn out to be uncovered. */
+    private final Runnable vpnRangesListener = () -> {
+        if (foreground != null) checkVpn(foreground, false);
+    };
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -255,6 +259,7 @@ public class ArcAccessibilityService extends AccessibilityService {
         handler.postDelayed(recheck, RECHECK_MS);
         VpnGuard.start(this);
         VpnGuard.addListener(vpnListener);
+        VpnGuard.addRangesListener(vpnRangesListener);
         // Get the quick panel's engine going once things have settled, so holding Home opens it at once.
         handler.postDelayed(() -> QuickPanelActivity.warmUp(this), 15_000);
     }
@@ -265,6 +270,7 @@ public class ArcAccessibilityService extends AccessibilityService {
         handler.removeCallbacksAndMessages(null);
         prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener);
         VpnGuard.removeListener(vpnListener);
+        VpnGuard.removeRangesListener(vpnRangesListener);
         hideVpnToast();
         try {
             unregisterReceiver(screenOff);

@@ -76,9 +76,18 @@ class HomeAssistantSection extends StatefulWidget {
 
 class _HomeAssistantSectionState extends State<HomeAssistantSection> {
   Map<String, HaEntity> _states = {};
+  Set<String> _missing = {};
   bool _loaded = false;
   bool _failed = false;
   Timer? _poll;
+
+  // One request at a time; a refresh asked for meanwhile runs right after, so an older
+  // answer can never land on top of a newer one.
+  bool _inFlight = false;
+  bool _dirty = false;
+
+  String? _actionError;
+  Timer? _actionErrorTimer;
 
   /// True while a full screen camera or the dashboard covers the panel: polling and tiles pause.
   bool _covered = false;
@@ -118,18 +127,43 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
   @override
   void dispose() {
     _poll?.cancel();
+    _actionErrorTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _refresh() async {
     if (_covered) return;
-    final all = await context.read<HomeAssistantService>().fetchStates();
-    if (!mounted) return;
-    if (!_loaded && widget.onLoaded != null) WidgetsBinding.instance.addPostFrameCallback((_) => widget.onLoaded!());
-    setState(() {
-      _loaded = true;
-      _failed = all == null;
-      if (all != null) _states = {for (final e in all) e.entityId: e};
+    if (_inFlight) {
+      _dirty = true;
+      return;
+    }
+    _inFlight = true;
+    try {
+      do {
+        _dirty = false;
+        final ha = context.read<HomeAssistantService>();
+        final result = await ha.fetchStatesOf(ha.panelEntities);
+        if (!mounted) return;
+        if (!_loaded && widget.onLoaded != null) WidgetsBinding.instance.addPostFrameCallback((_) => widget.onLoaded!());
+        setState(() {
+          _loaded = true;
+          _failed = result == null;
+          if (result != null) {
+            _states = result.entities;
+            _missing = result.missing;
+          }
+        });
+      } while (_dirty && mounted);
+    } finally {
+      _inFlight = false;
+    }
+  }
+
+  void _showActionError() {
+    _actionErrorTimer?.cancel();
+    setState(() => _actionError = "Couldn't reach Home Assistant");
+    _actionErrorTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _actionError = null);
     });
   }
 
@@ -142,6 +176,8 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
     if (await ha.runPrimaryAction(entity)) {
       await Future.delayed(const Duration(milliseconds: 300));
       await _refresh();
+    } else if (mounted) {
+      _showActionError();
     }
   }
 
@@ -149,7 +185,11 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
     final ok = await context
         .read<HomeAssistantService>()
         .callService('light', 'turn_on', entity.entityId, {'brightness_step_pct': step});
-    if (ok) await _refresh();
+    if (ok) {
+      await _refresh();
+    } else if (mounted) {
+      _showActionError();
+    }
   }
 
   void _showCamera(HaEntity entity) => _cover(() => openFullscreen(
@@ -202,9 +242,23 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
           child: Text('Home Assistant is not answering', style: const TextStyle(color: Colors.orangeAccent)),
         ));
       }
+      if (_actionError != null) {
+        children.add(Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(_actionError!, style: const TextStyle(color: Colors.orangeAccent)),
+        ));
+      }
       for (final id in ha.panelEntities) {
         final entity = _states[id];
-        if (entity == null) continue;
+        if (entity == null) {
+          if (_missing.contains(id)) {
+            children.add(Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Text('$id is no longer in Home Assistant. Remove it in settings > Controls.', style: small),
+            ));
+          }
+          continue;
+        }
         final autofocus = widget.autofocus && children.whereType<_EntityKey>().isEmpty;
         if (entity.domain == 'camera') {
           children.add(_EntityKey(

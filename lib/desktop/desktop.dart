@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flauncher/desktop/desktop_menus.dart';
 import 'package:flauncher/desktop/desktop_service.dart';
 import 'package:flauncher/desktop/desktop_widgets.dart';
 import 'package:flauncher/home_assistant/home_assistant_service.dart';
 import 'package:flauncher/nebula_theme.dart';
+import 'package:flauncher/widgets/cached_blur_backdrop.dart';
 import 'package:flauncher/widgets/focus_keyboard_listener.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -54,6 +54,9 @@ class DesktopState extends State<Desktop> {
   final HaStates _haStates = ValueNotifier(const {});
   final ValueNotifier<bool> _busy = ValueNotifier(false);
   Timer? _haTimer;
+  bool _haPolling = false;
+  int _haFailures = 0;
+  int _haSkipTicks = 0;
   late final AppLifecycleListener _lifecycle;
   late final DesktopService _service;
 
@@ -66,12 +69,24 @@ class DesktopState extends State<Desktop> {
     _homeChannel.setMethodCallHandler((call) async {
       if (call.method == 'home') goHome();
     });
-    _lifecycle = AppLifecycleListener(onStateChange: (state) {
-      final live = state == AppLifecycleState.resumed;
-      if (live != _live && mounted) setState(() => _live = live);
-      if (live) _pollHomeAssistant();
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        final live = state == AppLifecycleState.resumed;
+        if (live != _live && mounted) setState(() => _live = live);
+        if (live) {
+          _haFailures = 0;
+          _haSkipTicks = 0;
+          _pollHomeAssistant();
+        }
+      },
+    );
+    _haTimer = Timer.periodic(_haTick, (_) {
+      if (_haSkipTicks > 0) {
+        _haSkipTicks--;
+      } else {
+        _pollHomeAssistant();
+      }
     });
-    _haTimer = Timer.periodic(const Duration(seconds: 5), (_) => _pollHomeAssistant());
     WidgetsBinding.instance.addPostFrameCallback((_) => _pollHomeAssistant());
   }
 
@@ -92,12 +107,36 @@ class DesktopState extends State<Desktop> {
 
   List<DesktopItem> get _items => _onNewPage ? const [] : _pages[_page];
 
+  static const _haTick = Duration(seconds: 5);
+
+  /// Ticks to skip after failed polls while Home Assistant is down: waits 15 s, 30 s, then 60 s.
+  static const _haBackoffSkips = [2, 5, 11];
+
   Future<void> _pollHomeAssistant() async {
-    if (!mounted || !_live) return;
+    if (!mounted || !_live || _haPolling) return;
+    // Settings or a dialog covers the desktop: nothing to show.
+    if (ModalRoute.of(context)?.isCurrent == false) return;
     final ha = context.read<HomeAssistantService>();
-    if (!ha.isConfigured || !_items.any((i) => i.type == DesktopWidgetType.homeAssistant)) return;
-    final states = await ha.fetchStates();
-    if (states != null && mounted) _haStates.value = {for (final e in states) e.entityId: e};
+    final ids = [
+      for (final i in _items)
+        if (i.type == DesktopWidgetType.homeAssistant && i.ref != null) i.ref!,
+    ];
+    if (!ha.isConfigured || ids.isEmpty) return;
+    _haPolling = true;
+    try {
+      final snapshot = await ha.fetchStatesOf(ids);
+      if (!mounted) return;
+      if (snapshot == null) {
+        _haSkipTicks = _haBackoffSkips[_haFailures.clamp(0, _haBackoffSkips.length - 1)];
+        _haFailures++;
+      } else {
+        _haFailures = 0;
+        _haSkipTicks = 0;
+        mergeHaSnapshot(_haStates, snapshot);
+      }
+    } finally {
+      _haPolling = false;
+    }
   }
 
   bool get _hasFocus => _nodes.values.any((n) => n.hasFocus);
@@ -765,9 +804,7 @@ class DesktopState extends State<Desktop> {
             ),
       ],
     );
-    // One shared backdrop pass for all blurred widgets on the page. Always present so switching
-    // the style does not rebuild the widgets (and restart camera pictures).
-    return BackdropGroup(child: stack);
+    return stack;
   }
 }
 
@@ -881,10 +918,9 @@ class _WidgetFrame extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               if (style.background == DesktopWidgetBackground.blur)
-                BackdropFilter.grouped(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                  child: ColoredBox(color: fill),
-                )
+                // Pre-blurred wallpaper snapshot instead of a live BackdropFilter: no blur pass per frame.
+                // With a video wallpaper it shows just the tint, like Glass.
+                CachedBlurBackdrop(sigma: 12, child: ColoredBox(color: fill))
               else
                 ColoredBox(color: fill),
               child,

@@ -80,8 +80,10 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
     private static final String SERVICE_TYPE = "_tazamacam._tcp";
     private static final int PORT = 47800;
     private static final int MODE_AUTH = 1, MODE_PAIR_CODE = 2;
-    private static final int T_SET = 1, T_START = 2;
-    private static final int P_FORMAT = 1, P_STATE = 2, P_VIDEO = 3, P_ERROR = 4, P_SOURCE = 5;
+    private static final int T_SET = 1, T_START = 2, T_PING = 3;
+    private static final int P_FORMAT = 1, P_STATE = 2, P_VIDEO = 3, P_ERROR = 4, P_SOURCE = 5, P_PONG = 6;
+    /** Keepalive; the read timeout below is 8 s, so a paused phone that only answers pings stays connected. */
+    private static final long PING_MS = 3000;
     private static final int FLAG_CONFIG = 1;
     /** Phone to TV limits: video frames (flags + pts + data) and everything else. */
     private static final int MAX_VIDEO = 4 * 1024 * 1024, MAX_MESSAGE = 64 * 1024;
@@ -111,6 +113,8 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
     private Thread worker;
     private volatile Socket socket;
     private volatile DataOutputStream out;
+    /** The session socket during the handshake, so leaving the view can close it too. */
+    private volatile Socket pending;
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
     private NsdManager nsd;
     private NsdManager.DiscoveryListener discovery;
@@ -179,6 +183,8 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         stopDiscovery();
         Socket s = socket;
         if (s != null) sender.execute(() -> closeQuietly(s));
+        Socket p = pending;
+        if (p != null) sender.execute(() -> closeQuietly(p));
         if (worker != null) worker.interrupt();
         if (codecHandler != null) {
             codecHandler.post(this::releaseDecoder);
@@ -384,7 +390,10 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
      */
     private int session(Phone phone, int mode, byte[] key) {
         Socket s = new Socket();
+        pending = s;
+        Runnable ping = null;
         try {
+            if (!running) return UNREACHABLE;
             s.setTcpNoDelay(true);
             s.setReceiveBufferSize(1 << 20);
             s.connect(new InetSocketAddress(phone.host, phone.port), 1500);
@@ -444,6 +453,8 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
             savePhone(p);
             forcePairing = false;
             showPairing(false);
+            // Left the view during the handshake: do not start the phone's camera.
+            if (!running) return UNREACHABLE;
             showStatus("Starting the camera on " + phoneName + "…");
             s.setSoTimeout(8000);
             socket = s;
@@ -457,12 +468,23 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
             send(T_SET, "stabilization", prefs.getString("stabilization", "off"));
             send(T_SET, "focus", prefs.getString("focus", "auto"));
             sendRaw(T_START, new byte[0]);
+            ping = new Runnable() {
+                @Override
+                public void run() {
+                    if (socket != s) return;
+                    sendRaw(T_PING, new byte[0]);
+                    ui.postDelayed(this, PING_MS);
+                }
+            };
+            ui.postDelayed(ping, PING_MS);
             readLoop(in);
             return ENDED;
         } catch (Exception e) {
             Log.i(TAG, "session " + phone.host + ": " + e);
             return socket == s ? ENDED : UNREACHABLE;
         } finally {
+            if (ping != null) ui.removeCallbacks(ping);
+            if (pending == s) pending = null;
             if (socket == s) {
                 socket = null;
                 out = null;
@@ -538,8 +560,10 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
 
     /** Writes on the sender thread (never the main thread). */
     private void sendRaw(int type, byte[] payload) {
+        // Read together, so a failed write closes this session's socket and never a newer one.
+        Socket s = socket;
         DataOutputStream o = out;
-        if (o == null) return;
+        if (o == null || s == null) return;
         sender.execute(() -> {
             try {
                 synchronized (o) {
@@ -549,7 +573,7 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
                     o.flush();
                 }
             } catch (IOException e) {
-                closeQuietly(socket);
+                closeQuietly(s);
             }
         });
     }

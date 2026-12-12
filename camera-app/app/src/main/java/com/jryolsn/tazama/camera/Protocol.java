@@ -49,6 +49,7 @@ final class Protocol {
     // TV -> phone
     static final int T_SET = 1;
     static final int T_START = 2;
+    static final int T_PING = 3; // keepalive, empty
 
     // phone -> TV
     static final int P_FORMAT = 1;
@@ -56,6 +57,7 @@ final class Protocol {
     static final int P_VIDEO = 3;
     static final int P_ERROR = 4;
     static final int P_SOURCE = 5; // UTF: camera, screen, paused
+    static final int P_PONG = 6; // answer to T_PING, empty
 
     static final int FLAG_CONFIG = 1;
     static final int FLAG_KEY = 2;

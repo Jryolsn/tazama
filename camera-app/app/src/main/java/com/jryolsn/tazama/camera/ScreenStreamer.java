@@ -61,6 +61,7 @@ final class ScreenStreamer {
     }
 
     void start(CameraStreamer.Sink s) {
+        if (sink != null) stop(sink); // one encoder and one display listener at most
         sink = s;
         displays.registerDisplayListener(listener, handler);
         open();
