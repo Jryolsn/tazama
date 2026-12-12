@@ -84,6 +84,7 @@ tools/dev/screenshot.sh      # saves .screenshots/tv.png from the dev TV
   update through Obtainium pointed at `Jryolsn/tazama`.
 - APKs are signed with `android/app/sideload.keystore` so updates install over each other.
 - PR titles are checked by `lint-pr-title.yml` (Conventional Commits, see CONTRIBUTING.md).
+- Before pushing workflow changes run `tools/ci/lint-workflows.sh` (needs `brew install actionlint`); CI runs the same check. Never use `pull_request_target`: GitHub blocks it in public repos.
 - Remote `upstream` = meddouribadis/arclauncher for cherry-picking fixes.
 
 ## Workflow
