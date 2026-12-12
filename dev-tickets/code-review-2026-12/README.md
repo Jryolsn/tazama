@@ -33,14 +33,14 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [x] | [AND-01](AND-01-watch-next-intent-omdirigering.md) | Watch Next-länkar startas osanerade med Tazamas identitet (intent-omdirigering) | TV-app native |
 | [x] | [AND-02](AND-02-webbgenvag-rensar-alla-inloggningar.md) | En webbgenväg utan "behåll data" loggar ut alla andra webbgenvägar | TV-app native |
 | [ ] | [BLD-01](BLD-01-signeringsnyckel-i-repot-med-kant-losenord.md) | Signeringsnyckeln ligger i repot med lösenordet `android` | Build/CI |
-| [ ] | [CORE-01](CORE-01-hidden-app-reappears-unhide-lost.md) | Dold app dyker upp igen efter uppdatering, och "visa" fungerar inte förrän omstart | Flutter-kärna |
+| [x] | [CORE-01](CORE-01-hidden-app-reappears-unhide-lost.md) | Dold app dyker upp igen efter uppdatering, och "visa" fungerar inte förrän omstart | Flutter-kärna |
 | [x] | [CORE-03](CORE-03-bakgrund-byggs-om-och-video-startar-om.md) | Bakgrunden byggs om i onödan – videobakgrund startar om varje minut och vid varje inställningsändring | Flutter-kärna |
 | [ ] | [HA-01](HA-01-fullscreen-routes-survive-panel-close.md) | Helskärmskamera och dashboard ligger kvar när mediapanelen stängs | Home Assistant/mediapanel |
 | [ ] | [HA-02](HA-02-snapshot-image-cache-bloat.md) | Kamerabilder fyller bildcachen (unik URL per uppdatering, full upplösning) | Home Assistant/mediapanel |
 | [ ] | [HA-03](HA-03-camera-view-controller-leak.md) | HaCameraView läcker VideoPlayerController när live slås av och på snabbt | Home Assistant/mediapanel |
 | [ ] | [HA-05](HA-05-panel-open-waits-on-test-and-runs-hidden.md) | Mediapanelen väntar på anslutningstest innan den visas, och kan starta dold efter Back | Home Assistant/mediapanel |
 | [x] | [LNK-02](LNK-02-ensidig-autentisering-och-hmac-orakel.md) | Ensidig autentisering och samma HMAC i båda riktningar gör det möjligt att se telefonens kamera och mata TV:n med falsk bild | Tazama Link |
-| [ ] | [UI-01](UI-01-media-picker-fullres-decode.md) | TvMediaPicker avkodar foton i full upplösning och kör setState efter dispose | Flutter-UI |
+| [x] | [UI-01](UI-01-media-picker-fullres-decode.md) | TvMediaPicker avkodar foton i full upplösning och kör setState efter dispose | Flutter-UI |
 
 ## Medium
 
@@ -56,7 +56,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [ ] | [BLD-03](BLD-03-versionskod-och-releasekorning-kapplopning.md) | versionCode via run_number och släpp-race mellan dev och main | Build/CI |
 | [ ] | [BLD-04](BLD-04-ci-kor-inga-tester-och-migreringstester-hoppas-over.md) | CI kör varken analys eller tester; migreringstester skippade | Build/CI |
 | [ ] | [BLD-05](BLD-05-oppinnade-actions-och-for-breda-token-rattigheter.md) | Ospikade GitHub Actions och contents: write för alla jobb | Build/CI |
-| [ ] | [CORE-02](CORE-02-apps-service-category-edge-cases.md) | AppsService kraschar eller tappar ordning när kategorier saknas, skapas eller start misslyckas | Flutter-kärna |
+| [x] | [CORE-02](CORE-02-apps-service-category-edge-cases.md) | AppsService kraschar eller tappar ordning när kategorier saknas, skapas eller start misslyckas | Flutter-kärna |
 | [ ] | [CORE-04](CORE-04-sjalvuppdateraren-kan-installera-fel-apk.md) | Självuppdateraren kan välja fel APK (Tazama Link) och saknar timeout, storleks- och integritetskontroll | Flutter-kärna |
 | [ ] | [CORE-05](CORE-05-bildspel-utan-timeout-och-overlappande-hamtningar.md) | Unsplash/Reddit-bildspel saknar timeout, kan köra överlappande hämtningar och laddar originalbilder i RAM | Flutter-kärna |
 | [ ] | [CORE-06](CORE-06-watch-next-postercache-vaxer-och-fel-provas-aldrig-om.md) | Watch Next – postercachen växer utan gräns och misslyckade affischer prövas aldrig igen | Flutter-kärna |
@@ -68,8 +68,8 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [ ] | [LNK-03](LNK-03-overtagen-anslutning-laecker-kodare.md) | När en ny TV-anslutning tar över stoppas inte den gamla källan – kodare, ytor och drain-trådar läcker | Tazama Link |
 | [ ] | [LNK-04](LNK-04-ingen-keepalive-omanslutning-var-8-sekund.md) | Ingen keepalive – TV:n återansluter var 8:e sekund när telefonen är pausad, och telefonen märker inte en försvunnen TV | Tazama Link |
 | [x] | [LNK-05](LNK-05-obegransade-tradar-fore-autentisering.md) | En tråd per inkommande anslutning före autentisering – vem som helst på nätet kan tömma minnet i launchern och i Tazama Link | Tazama Link |
-| [ ] | [UI-02](UI-02-desktop-additem-home-page-shift.md) | Ny sida från "Add widget" flyttar hemsidan till fel sida | Flutter-UI |
-| [ ] | [UI-03](UI-03-desktop-pages-json-robustness.md) | desktop_pages tål inte trasig JSON och "spökwidgetar" låser en sida | Flutter-UI |
+| [x] | [UI-02](UI-02-desktop-additem-home-page-shift.md) | Ny sida från "Add widget" flyttar hemsidan till fel sida | Flutter-UI |
+| [x] | [UI-03](UI-03-desktop-pages-json-robustness.md) | desktop_pages tål inte trasig JSON och "spökwidgetar" låser en sida | Flutter-UI |
 | [x] | [UI-04](UI-04-blur-snapshot-fullres-and-stale.md) | Taskbarens blur-snapshot avkodar bakgrunden i full upplösning och kan fastna på gammal bakgrund | Flutter-UI |
 | [ ] | [UI-05](UI-05-desktop-live-backdrop-blur.md) | Skrivbordets "Blur"-stil kör levande BackdropFilter per widget varje frame | Flutter-UI |
 | [ ] | [UI-06](UI-06-desktop-ha-polling.md) | Skrivbordet hämtar alla Home Assistant-tillstånd var 5:e sekund, överlappande och utan backoff | Flutter-UI |

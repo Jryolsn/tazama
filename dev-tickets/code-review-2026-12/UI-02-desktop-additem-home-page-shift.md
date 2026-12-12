@@ -1,7 +1,7 @@
 # UI-02: Ny sida från "Add widget" flyttar hemsidan till fel sida
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #38)
 > Allvarlighet: **medium**
 > Område: Flutter-UI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

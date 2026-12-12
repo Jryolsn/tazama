@@ -1,7 +1,7 @@
 # CORE-02: AppsService kraschar eller tappar ordning när kategorier saknas, skapas eller start misslyckas
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #38)
 > Allvarlighet: **medium**
 > Område: Flutter-kärna
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

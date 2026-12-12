@@ -1,7 +1,7 @@
 # UI-03: desktop_pages tål inte trasig JSON och "spökwidgetar" låser en sida
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #38)
 > Allvarlighet: **medium**
 > Område: Flutter-UI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

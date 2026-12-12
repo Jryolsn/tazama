@@ -1,7 +1,7 @@
 # CORE-01: Dold app dyker upp igen efter uppdatering, och "visa" fungerar inte förrän omstart
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #38)
 > Allvarlighet: **high**
 > Område: Flutter-kärna
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

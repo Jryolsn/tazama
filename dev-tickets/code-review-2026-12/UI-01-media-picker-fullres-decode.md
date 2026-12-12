@@ -1,7 +1,7 @@
 # UI-01: TvMediaPicker avkodar foton i full upplösning och kör setState efter dispose
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #38)
 > Allvarlighet: **high**
 > Område: Flutter-UI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
