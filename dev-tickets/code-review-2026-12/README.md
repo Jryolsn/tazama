@@ -65,8 +65,8 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [x] | [HA-07](HA-07-spurious-notices-from-unavailable.md) | Falska sensornotiser när en sensor går från "unavailable" till "on" (HA-omstart, integration laddas om) | Home Assistant/mediapanel |
 | [x] | [HA-08](HA-08-states-polling-heavy-and-racy.md) | Panelen hämtar hela /api/states var 4:e sekund utan skydd mot överlappande svar | Home Assistant/mediapanel |
 | [x] | [HA-09](HA-09-token-in-webview-storage-and-backup.md) | HA-token kopieras i klartext till WebView-lagringen, raderas aldrig och följer med i backup | Home Assistant/mediapanel |
-| [ ] | [LNK-03](LNK-03-overtagen-anslutning-laecker-kodare.md) | När en ny TV-anslutning tar över stoppas inte den gamla källan – kodare, ytor och drain-trådar läcker | Tazama Link |
-| [ ] | [LNK-04](LNK-04-ingen-keepalive-omanslutning-var-8-sekund.md) | Ingen keepalive – TV:n återansluter var 8:e sekund när telefonen är pausad, och telefonen märker inte en försvunnen TV | Tazama Link |
+| [x] | [LNK-03](LNK-03-overtagen-anslutning-laecker-kodare.md) | När en ny TV-anslutning tar över stoppas inte den gamla källan – kodare, ytor och drain-trådar läcker | Tazama Link |
+| [x] | [LNK-04](LNK-04-ingen-keepalive-omanslutning-var-8-sekund.md) | Ingen keepalive – TV:n återansluter var 8:e sekund när telefonen är pausad, och telefonen märker inte en försvunnen TV | Tazama Link |
 | [x] | [LNK-05](LNK-05-obegransade-tradar-fore-autentisering.md) | En tråd per inkommande anslutning före autentisering – vem som helst på nätet kan tömma minnet i launchern och i Tazama Link | Tazama Link |
 | [x] | [UI-02](UI-02-desktop-additem-home-page-shift.md) | Ny sida från "Add widget" flyttar hemsidan till fel sida | Flutter-UI |
 | [x] | [UI-03](UI-03-desktop-pages-json-robustness.md) | desktop_pages tål inte trasig JSON och "spökwidgetar" låser en sida | Flutter-UI |
@@ -85,7 +85,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [ ] | [BLD-08](BLD-08-arc-och-flauncher-rester-i-repot.md) | Arc/FLauncher-rester: pubspec, kanalnamn, tester, licensrubriker | Build/CI |
 | [ ] | [CORE-07](CORE-07-databas-migreringar-och-arc-rester.md) | Småfel i kärnan – otestade DB-migreringar v6-v10, SQLite på huvudisolaten och Arc-rester | Flutter-kärna |
 | [x] | [HA-10](HA-10-url-and-error-handling-nits.md) | Småfel i URL-hantering och felvisning för Home Assistant | Home Assistant/mediapanel |
-| [ ] | [LNK-06](LNK-06-servrarnas-livscykel-kantfall.md) | Livscykel-kantfall i Link-servrarna – läckt port/NSD-registrering, ingen omstart efter nätfel, fel socket stängs | Tazama Link |
+| [x] | [LNK-06](LNK-06-servrarnas-livscykel-kantfall.md) | Livscykel-kantfall i Link-servrarna – läckt port/NSD-registrering, ingen omstart efter nätfel, fel socket stängs | Tazama Link |
 | [x] | [LNK-07](LNK-07-protocol-md-avviker-fran-koden.md) | PROTOCOL.md avviker från koden och en gammal scrcpy-kommentar ligger kvar i manifestet | Tazama Link |
 | [ ] | [UI-08](UI-08-async-mounted-robustness.md) | Saknade mounted-kontroller och try/finally i asynkrona UI-flöden (skrivbord, AppCard, taskbar) | Flutter-UI |
 | [ ] | [UI-09](UI-09-ui-dead-code-arc-leftovers.md) | Död kod och Arc-rester i UI (AppCard-highlight, CachedBlurLayer, fasta inställningar) | Flutter-UI |

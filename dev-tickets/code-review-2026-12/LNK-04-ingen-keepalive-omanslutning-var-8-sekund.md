@@ -1,7 +1,7 @@
 # LNK-04: Ingen keepalive – TV:n återansluter var 8:e sekund när telefonen är pausad, och telefonen märker inte en försvunnen TV
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #48, ej testad på enheter)
 > Allvarlighet: **medium**
 > Område: Tazama Link
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

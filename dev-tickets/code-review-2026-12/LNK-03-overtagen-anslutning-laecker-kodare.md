@@ -1,7 +1,7 @@
 # LNK-03: När en ny TV-anslutning tar över stoppas inte den gamla källan – kodare, ytor och drain-trådar läcker
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #48, ej testad på enheter)
 > Allvarlighet: **medium**
 > Område: Tazama Link
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

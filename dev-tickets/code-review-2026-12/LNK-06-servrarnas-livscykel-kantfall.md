@@ -1,7 +1,7 @@
 # LNK-06: Livscykel-kantfall i Link-servrarna – läckt port/NSD-registrering, ingen omstart efter nätfel, fel socket stängs
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #48, ej testad på enheter)
 > Allvarlighet: **low**
 > Område: Tazama Link
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
