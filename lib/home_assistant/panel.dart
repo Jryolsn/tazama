@@ -89,6 +89,9 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
   String? _actionError;
   Timer? _actionErrorTimer;
 
+  /// True while a full screen camera or the dashboard covers the panel: polling and tiles pause.
+  bool _covered = false;
+
   @override
   void initState() {
     super.initState();
@@ -102,9 +105,24 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
     }
   }
 
-  void _openDashboard(HomeAssistantService ha) => Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => HomeAssistantDashboard(ha: ha, path: ha.dashboardPath!),
-      ));
+  void _openDashboard(HomeAssistantService ha) =>
+      _cover(() => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => HomeAssistantDashboard(ha: ha, path: ha.dashboardPath!),
+          )));
+
+  /// Runs [open] (a pushed route) unless something already covers the panel.
+  Future<void> _cover(Future<void> Function() open) async {
+    if (_covered) return;
+    setState(() => _covered = true);
+    try {
+      await open();
+    } finally {
+      if (mounted) {
+        setState(() => _covered = false);
+        unawaited(_refresh());
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -114,6 +132,7 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
   }
 
   Future<void> _refresh() async {
+    if (_covered) return;
     if (_inFlight) {
       _dirty = true;
       return;
@@ -173,7 +192,7 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
     }
   }
 
-  void _showCamera(HaEntity entity) => openFullscreen(
+  void _showCamera(HaEntity entity) => _cover(() => openFullscreen(
         context,
         ChangeNotifierProvider.value(
           value: context.read<HomeAssistantService>(),
@@ -184,7 +203,7 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
             ),
           ),
         ),
-      );
+      ));
 
   @override
   Widget build(BuildContext context) {
@@ -245,6 +264,7 @@ class _HomeAssistantSectionState extends State<HomeAssistantSection> {
           children.add(_EntityKey(
             child: _CameraTile(
               autofocus: autofocus,
+              paused: _covered,
               entity: entity,
               name: ha.nameOf(entity),
               onPressed: () => _activate(entity),
@@ -331,7 +351,11 @@ class _CameraTile extends StatefulWidget {
   final bool autofocus;
   final VoidCallback onPressed;
 
-  const _CameraTile({required this.entity, required this.name, required this.autofocus, required this.onPressed});
+  /// Something covers the panel (e.g. this camera in full screen): no stream in the tile.
+  final bool paused;
+
+  const _CameraTile(
+      {required this.entity, required this.name, required this.autofocus, required this.onPressed, this.paused = false});
 
   @override
   State<_CameraTile> createState() => _CameraTileState();
@@ -364,6 +388,7 @@ class _CameraTileState extends State<_CameraTile> {
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
+    final liveAll = context.watch<HomeAssistantService>().liveAllCameras;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Actions(
@@ -386,7 +411,7 @@ class _CameraTileState extends State<_CameraTile> {
                     aspectRatio: 16 / 9,
                     child: HaCameraView(
                         entityId: widget.entity.entityId,
-                        live: _live || context.watch<HomeAssistantService>().liveAllCameras)),
+                        live: !widget.paused && (_live || liveAll))),
                 Positioned(
                   left: 10,
                   bottom: 8,
