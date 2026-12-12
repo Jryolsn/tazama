@@ -81,8 +81,10 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      context.read<WatchNextService>().refreshPermissionAndItems();
+    if (state == AppLifecycleState.paused) {
+      context.read<WatchNextService>().pause();
+    } else if (state == AppLifecycleState.resumed) {
+      context.read<WatchNextService>().resume();
       context.read<AppLockService>().refresh();
       context.read<BrightnessService>().applyCurrentSlotBrightness();
       _openSettingsIfAsked();

@@ -23,12 +23,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/models/watch_next_item.dart';
+import 'package:flauncher/providers/network_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:http/http.dart' as http;
 
 class WatchNextService extends ChangeNotifier {
   final FLauncherChannel _fLauncherChannel;
   final SettingsService? _settingsService;
+  final NetworkService? _networkService;
+  bool _hadInternet = true;
+  List<String> _lastExcluded = const [];
+  int _lastMaxItems = 0;
 
   List<WatchNextItem> _allRawItems = [];
   List<WatchNextItem> _items = [];
@@ -36,7 +41,10 @@ class WatchNextService extends ChangeNotifier {
   bool _hasPermission = false;
   final Map<String, Uint8List> _posterCache = {};
   final Set<String> _loadingPosters = {};
-  final Set<String> _failedPosters = {};
+  /// Failed poster URIs and when they failed; retried after [posterRetryDelay].
+  final Map<String, DateTime> _failedPosters = {};
+  static const Duration posterRetryDelay = Duration(minutes: 10);
+  static const Duration refreshInterval = Duration(minutes: 5);
   Timer? _refreshTimer;
   Timer? _posterNotifyDebounce;
   static const int _maxParallelPosterLoads = 2;
@@ -58,45 +66,95 @@ class WatchNextService extends ChangeNotifier {
   String? getPosterUriForItem(WatchNextItem? item) {
     if (item == null) return null;
     final uri = item.backdropUri ?? item.posterUri;
-    if (uri != null && uri.trim().isNotEmpty && !_failedPosters.contains(uri)) {
+    if (uri != null && uri.trim().isNotEmpty && !_hasFailed(uri)) {
       return uri;
     }
     return 'placeholder://${item.id}';
   }
 
-  WatchNextService(this._fLauncherChannel, {SettingsService? settingsService})
-      : _settingsService = settingsService {
+  bool _hasFailed(String uri) {
+    final at = _failedPosters[uri];
+    if (at == null) return false;
+    if (DateTime.now().difference(at) < posterRetryDelay) return true;
+    _failedPosters.remove(uri);
+    return false;
+  }
+
+  WatchNextService(this._fLauncherChannel, {SettingsService? settingsService, NetworkService? networkService})
+      : _settingsService = settingsService,
+        _networkService = networkService {
+    _lastExcluded = List.of(_settingsService?.watchNextExcludedPackages ?? const []);
+    _lastMaxItems = _settingsService?.watchNextMaxItems ?? 0;
     _settingsService?.addListener(_onSettingsChanged);
+    _hadInternet = _networkService?.hasInternetAccess ?? true;
+    _networkService?.addListener(_onNetworkChanged);
     _init();
   }
 
   void _onSettingsChanged() {
+    final excluded = _settingsService?.watchNextExcludedPackages ?? const [];
+    final maxItems = _settingsService?.watchNextMaxItems ?? 0;
+    if (maxItems == _lastMaxItems && listEquals(excluded, _lastExcluded)) return;
+    _lastExcluded = List.of(excluded);
+    _lastMaxItems = maxItems;
     _applyFilterAndNotify();
+  }
+
+  void _onNetworkChanged() {
+    final online = _networkService?.hasInternetAccess ?? true;
+    if (online && !_hadInternet) retryFailedPosters();
+    _hadInternet = online;
+  }
+
+  /// Forgets failed posters so the row asks for them again, e.g. once the
+  /// network is back after booting before Wi-Fi was up.
+  void retryFailedPosters() {
+    if (_failedPosters.isEmpty) return;
+    _failedPosters.clear();
+    notifyListeners();
+    unawaited(_preloadInitialPosters());
   }
 
   void _init() async {
     await refreshPermissionAndItems();
-    _refreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
-      refreshPermissionAndItems();
-    });
+    _startTimer();
+  }
+
+  void _startTimer() {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(refreshInterval, (_) => refreshPermissionAndItems());
+  }
+
+  /// Stops background refreshes while another app is in front.
+  void pause() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+  }
+
+  /// Refreshes now and restarts the periodic refresh.
+  Future<void> resume() async {
+    _startTimer();
+    await refreshPermissionAndItems();
   }
 
   @override
   void dispose() {
     _settingsService?.removeListener(_onSettingsChanged);
+    _networkService?.removeListener(_onNetworkChanged);
     _refreshTimer?.cancel();
     _posterNotifyDebounce?.cancel();
     super.dispose();
   }
 
   Future<void> checkPermission() async {
+    final before = _hasPermission;
     try {
       _hasPermission = await _fLauncherChannel.checkWatchNextPermission();
     } catch (e) {
       debugPrint('WatchNext: Error checking permission: $e');
       _hasPermission = false;
     }
-    notifyListeners();
+    if (_hasPermission != before) notifyListeners();
   }
 
   Future<void> requestPermission() async {
@@ -143,7 +201,8 @@ class WatchNextService extends ChangeNotifier {
     try {
       final results = await _fLauncherChannel.getWatchNextItems();
       _allRawItems = results.map((map) => WatchNextItem.fromMap(map)).toList();
-      _applyFilterAndNotify();
+      _applyFilter();
+      _prunePosterCache();
       unawaited(_preloadInitialPosters());
     } catch (e) {
       debugPrint('WatchNext: Error loading items: $e');
@@ -155,7 +214,28 @@ class WatchNextService extends ChangeNotifier {
     }
   }
 
+  /// Keeps only posters (and placeholders) for the items that are listed now,
+  /// so a launcher running for weeks doesn't collect every old backdrop.
+  void _prunePosterCache() {
+    final live = <String>{};
+    for (final item in _allRawItems) {
+      live.add('placeholder://${item.id}');
+      final uri = item.backdropUri ?? item.posterUri;
+      if (uri != null) live.add(uri);
+    }
+    _posterCache.removeWhere((key, _) => !live.contains(key));
+    _failedPosters.removeWhere((key, _) => !live.contains(key));
+  }
+
+  @visibleForTesting
+  int get posterCacheSize => _posterCache.length;
+
   void _applyFilterAndNotify() {
+    _applyFilter();
+    notifyListeners();
+  }
+
+  void _applyFilter() {
     final excluded = _settingsService?.watchNextExcludedPackages ?? const [];
     final maxItems = _settingsService?.watchNextMaxItems ?? 0;
     Iterable<WatchNextItem> filtered = _allRawItems.where((item) {
@@ -170,8 +250,6 @@ class WatchNextService extends ChangeNotifier {
       filtered = filtered.take(maxItems);
     }
     _items = filtered.toList();
-
-    notifyListeners();
   }
 
   Future<void> _preloadInitialPosters() async {
@@ -216,7 +294,7 @@ class WatchNextService extends ChangeNotifier {
   }
 
   void ensurePosterLoaded(String? uri) {
-    if (uri == null || _posterCache.containsKey(uri) || _failedPosters.contains(uri) || _loadingPosters.contains(uri)) {
+    if (uri == null || _posterCache.containsKey(uri) || _hasFailed(uri) || _loadingPosters.contains(uri)) {
       return;
     }
     if (uri.startsWith('placeholder://')) {
@@ -259,12 +337,12 @@ class WatchNextService extends ChangeNotifier {
         _failedPosters.remove(uri);
         _schedulePosterCacheNotification();
       } else {
-        _failedPosters.add(uri);
+        _failedPosters[uri] = DateTime.now();
         _triggerPlaceholderForUri(uri);
         _schedulePosterCacheNotification();
       }
     } catch (_) {
-      _failedPosters.add(uri);
+      _failedPosters[uri] = DateTime.now();
       _triggerPlaceholderForUri(uri);
       _schedulePosterCacheNotification();
     } finally {
@@ -453,7 +531,7 @@ class WatchNextService extends ChangeNotifier {
 
   bool hasPosterLoadFailed(String? uri) {
     if (uri == null) return false;
-    return _failedPosters.contains(uri);
+    return _hasFailed(uri);
   }
 
   Future<void> launchItem(WatchNextItem item) async {

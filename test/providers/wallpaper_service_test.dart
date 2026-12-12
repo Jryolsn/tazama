@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -24,6 +25,8 @@ import 'package:flauncher/gradients.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mockito/mockito.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -150,6 +153,29 @@ void main() {
   });
 
   group("reddit wallpaper", () {
+    test("only one download runs at a time", () async {
+      final settingsService = _createSettingsService(redditWallpaperEnabled: true);
+      var requests = 0;
+      final hang = Completer<http.Response>();
+      final client = MockClient((_) {
+        requests++;
+        return hang.future;
+      });
+      final wallpaperService = WallpaperService(settingsService, httpClient: client);
+      await untilCalled(pathProviderPlatform.getApplicationDocumentsPath());
+      await pumpEventQueue();
+      expect(requests, 1); // the start-up fetch, now stalled
+
+      wallpaperService.advanceRedditWallpaper();
+      wallpaperService.advanceRedditWallpaper();
+      await pumpEventQueue();
+      expect(requests, 1);
+
+      hang.complete(http.Response("down", 500));
+      await pumpEventQueue();
+      wallpaperService.dispose();
+    });
+
     test("credit is null when disabled or file is missing", () async {
       final settingsService = _createSettingsService(
         redditWallpaperEnabled: false,
