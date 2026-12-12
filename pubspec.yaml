@@ -1,7 +1,7 @@
 name: flauncher
-description: Flutter-based Android TV launcher.
+description: Android TV launcher (Tazama).
 
-version: 1.2.1+4128
+version: 1.3.0+5000
 
 environment:
   sdk: ">=3.11.0"

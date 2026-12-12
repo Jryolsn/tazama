@@ -499,7 +499,7 @@ class DesktopState extends State<Desktop> {
     final id = _movingId;
     if (id == null) return;
     final before = _service.locate(id)?.$1;
-    if (!await _service.moveItemBy(id, dx, dy)) return;
+    if (!await _service.moveItemBy(id, dx, dy) || !mounted) return;
     final after = _service.locate(id)?.$1;
     if (after != null && after != before) {
       _goToPage(after, focusId: id);
@@ -545,10 +545,12 @@ class DesktopState extends State<Desktop> {
     }
     final (type, ref) = picked;
     if (at != null && await _service.addItemAt(_page, type, size: desktopDefaultSize(type), ref: ref, x: at.$1, y: at.$2)) {
+      if (!mounted) return;
       _focusLater(_pages[_page].last.id);
       return;
     }
     final page = await _service.addItem(_page, type, size: desktopDefaultSize(type), ref: ref);
+    if (!mounted) return;
     final id = _pages[page].last.id;
     if (page != _page) {
       _goToPage(page, focusId: id);

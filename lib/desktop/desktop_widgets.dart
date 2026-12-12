@@ -46,7 +46,8 @@ App? _appOf(BuildContext context, String? packageName) =>
     context.read<AppsService>().applications.where((a) => a.packageName == packageName).firstOrNull;
 
 /// Runs a widget's OK action. [busy] is set while a full-screen view is open,
-/// so a small camera picture can stop meanwhile.
+/// so a small camera picture can stop meanwhile. [context] must belong to the
+/// widget that owns [haStates] and [busy], so they are not written after dispose.
 Future<void> activateDesktopItem(BuildContext context, DesktopItem item, HaStates haStates, ValueNotifier<bool> busy) async {
   switch (item.type) {
     case DesktopWidgetType.clock:
@@ -55,15 +56,18 @@ Future<void> activateDesktopItem(BuildContext context, DesktopItem item, HaState
       final url = context.read<MediaPanelService>().streamUrlOf(item.ref ?? '');
       if (url == null || busy.value) return;
       busy.value = true;
-      await openFullscreen(context, StreamView(url: url, sound: true, fit: BoxFit.contain));
-      busy.value = false;
+      try {
+        await openFullscreen(context, StreamView(url: url, sound: true, fit: BoxFit.contain));
+      } finally {
+        if (context.mounted) busy.value = false;
+      }
     case DesktopWidgetType.homeAssistant:
       final ha = context.read<HomeAssistantService>();
       final entity = haStates.value[item.ref];
       if (entity == null) return;
       if (await ha.runPrimaryAction(entity)) {
         final fresh = await ha.fetchStates();
-        if (fresh != null) haStates.value = {for (final e in fresh) e.entityId: e};
+        if (fresh != null && context.mounted) haStates.value = {for (final e in fresh) e.entityId: e};
       }
     case DesktopWidgetType.app:
       final app = _appOf(context, item.ref);

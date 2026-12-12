@@ -98,10 +98,9 @@ public class QuickPanelActivity extends FlutterActivity {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     result.success(null);
                 }
-                case "openLauncherSettings", "openHomeAssistantSettings", "openMediaPanelSettings" -> {
+                case "openLauncherSettings", "openMediaPanelSettings" -> {
                     if (panel != null) panel.close();
                     MainActivity.openSettingsTarget = switch (call.method) {
-                        case "openHomeAssistantSettings" -> "home_assistant";
                         case "openMediaPanelSettings" -> "media_panel";
                         default -> "settings";
                     };

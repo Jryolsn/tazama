@@ -18,9 +18,14 @@ import io.flutter.plugin.common.MethodChannel;
 final class TextPrompt {
     private TextPrompt() {}
 
-    static void show(Activity activity, String title, String message, String initial, boolean secret,
+    /** Shows the prompt and returns it, or null when the activity is going away (answered with null). */
+    static AlertDialog show(Activity activity, String title, String message, String initial, boolean secret,
                      String kind, MethodChannel.Result result) {
         boolean[] answered = {false};
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            answer(result, answered, null);
+            return null;
+        }
         EditText edit = new EditText(activity);
         edit.setSingleLine(true);
         int type = InputType.TYPE_CLASS_TEXT;
@@ -65,6 +70,7 @@ final class TextPrompt {
         }
         dialog.show();
         edit.requestFocus();
+        return dialog;
     }
 
     private static void answer(MethodChannel.Result result, boolean[] answered, String value) {

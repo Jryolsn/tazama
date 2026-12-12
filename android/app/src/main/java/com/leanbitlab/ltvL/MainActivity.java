@@ -108,6 +108,16 @@ public class MainActivity extends FlutterActivity {
         LinkWakeService.start(this);
     }
 
+    /** Open text prompt, closed with the activity so the window doesn't leak. */
+    private android.app.AlertDialog textPrompt;
+
+    @Override
+    protected void onDestroy() {
+        if (textPrompt != null && textPrompt.isShowing()) textPrompt.dismiss();
+        textPrompt = null;
+        super.onDestroy();
+    }
+
     /** Home pressed while Tazama is the home screen (or brought back by the accessibility service). */
     @Override
     protected void onNewIntent(@NonNull Intent intent) {
@@ -219,7 +229,7 @@ public class MainActivity extends FlutterActivity {
                 case "canDrawOverlays" -> result.success(Settings.canDrawOverlays(this));
                 case "showNotice" -> result.success(ArcAccessibilityService.showNotice(
                         call.argument("title"), call.argument("message"), call.argument("icon"), call.argument("seconds") == null ? 8 : call.<Integer>argument("seconds"), call.argument("corner")));
-                case "promptText" -> TextPrompt.show(this, call.argument("title"), call.argument("message"),
+                case "promptText" -> textPrompt = TextPrompt.show(this, call.argument("title"), call.argument("message"),
                         call.argument("initial"), Boolean.TRUE.equals(call.argument("secret")), call.argument("kind"), result);
                 case "requestOverlayPermission" -> {
                     Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
@@ -271,7 +281,7 @@ public class MainActivity extends FlutterActivity {
                         result.success(new byte[0]);
                     }
                 }
-                default -> throw new IllegalArgumentException("Unknown method: " + call.method);
+                default -> result.notImplemented();
             }
         });
 

@@ -10,7 +10,13 @@ if [[ -z "${JAVA_HOME:-}" && -d /opt/homebrew/opt/openjdk@17 ]]; then
   export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
 fi
 [[ -n "${JAVA_HOME:-}" ]] && export PATH="$JAVA_HOME/bin:$PATH"
-export PATH="$PATH:$HOME/Library/Android/sdk/platform-tools:$HOME/Library/Android/sdk/emulator"
+# Android SDK: $ANDROID_HOME, else the default place on macOS or Linux.
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  for sdk in "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
+    [[ -d "$sdk" ]] && { ANDROID_HOME="$sdk"; break; }
+  done
+fi
+[[ -n "${ANDROID_HOME:-}" ]] && export PATH="$PATH:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator"
 
 if [[ -n "${TV_IP:-}" ]]; then
   DEVICE_ID="$TV_IP"
