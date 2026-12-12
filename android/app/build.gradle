@@ -128,9 +128,9 @@ android {
                 it.startsWith("assemble") && it.endsWith("Release")
             }
             reset()
-            // CI publishes only armeabi-v7a (both Chromecasts run a 32-bit userland) and compiles Dart
-            // for it alone (--target-platform android-arm). A single-ABI list here clashes with the
-            // ndk abiFilters the Flutter plugin sets, so CI keeps two splits but no universal APK.
+            // CI publishes only armeabi-v7a (both Chromecasts run a 32-bit userland). Narrowing this list or
+            // passing --target-platform clashes with the ndk abiFilters the Flutter plugin sets, so CI keeps
+            // the two arm splits and only drops the universal APK.
             def ci = System.getenv("CI") == "true"
             include(*(ci ? ["arm64-v8a", "armeabi-v7a"] : ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]))
             universalApk !ci
