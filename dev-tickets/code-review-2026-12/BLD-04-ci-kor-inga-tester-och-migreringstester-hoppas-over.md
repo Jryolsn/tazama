@@ -1,7 +1,7 @@
 # BLD-04: CI kör varken analys eller tester; migreringstester skippade
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #52)
 > Allvarlighet: **medium**
 > Område: Build/CI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

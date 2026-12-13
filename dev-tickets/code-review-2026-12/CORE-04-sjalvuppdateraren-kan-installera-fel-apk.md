@@ -1,7 +1,7 @@
 # CORE-04: Självuppdateraren kan välja fel APK (Tazama Link) och saknar timeout, storleks- och integritetskontroll
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #52)
 > Allvarlighet: **medium**
 > Område: Flutter-kärna
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

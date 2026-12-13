@@ -1,7 +1,7 @@
 # CORE-07: Småfel i kärnan – otestade DB-migreringar v6-v10, SQLite på huvudisolaten och Arc-rester
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **PARTIAL** (punkt 1–3 i PR #52; punkt 4 kvar)
 > Allvarlighet: **low**
 > Område: Flutter-kärna
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
@@ -56,3 +56,7 @@ Samlade lågprioriterade fynd:
 
 - [ ] `flutter test test/database_migration_test.dart test/database_test.dart`.
 - [ ] Manuellt på TV: uppgradera från nuvarande release med befintliga kategorier; ordning och dolda appar ska vara kvar.
+
+## Utfall
+
+2026-12-13, PR #52: punkt 1–3 klara. Kvar: punkt 4 (Arc-kommentarer och oöversatta strängar i lås-UI:t).

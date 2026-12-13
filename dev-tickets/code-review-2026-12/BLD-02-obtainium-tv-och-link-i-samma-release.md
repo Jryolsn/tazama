@@ -1,7 +1,7 @@
 # BLD-02: TV- och Link-APK i samma release: Obtainium kan välja fel fil
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #52)
 > Allvarlighet: **medium**
 > Område: Build/CI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

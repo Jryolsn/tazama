@@ -52,12 +52,12 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [x] | [AND-06](AND-06-vpnvakt-dumpsys-pa-huvudtraden.md) | VPN-vakten kör dumpsys, fil-I/O och sleep på huvudtråden vid varje fönsterbyte | TV-app native |
 | [x] | [AND-07](AND-07-pin-skydd-backup-och-forsoksgrans.md) | App-låsets PIN är svagt skyddad: säkerhetskopieras, snabb hash och försöksgräns som nollställs | TV-app native |
 | [x] | [AND-08](AND-08-vpn-skarmen-startar-last-app-utan-pin.md) | VPN-skärmen startar en låst app utan att fråga efter PIN | TV-app native |
-| [ ] | [BLD-02](BLD-02-obtainium-tv-och-link-i-samma-release.md) | TV- och Link-APK i samma release: Obtainium kan välja fel fil | Build/CI |
-| [ ] | [BLD-03](BLD-03-versionskod-och-releasekorning-kapplopning.md) | versionCode via run_number och släpp-race mellan dev och main | Build/CI |
-| [ ] | [BLD-04](BLD-04-ci-kor-inga-tester-och-migreringstester-hoppas-over.md) | CI kör varken analys eller tester; migreringstester skippade | Build/CI |
+| [x] | [BLD-02](BLD-02-obtainium-tv-och-link-i-samma-release.md) | TV- och Link-APK i samma release: Obtainium kan välja fel fil | Build/CI |
+| [x] | [BLD-03](BLD-03-versionskod-och-releasekorning-kapplopning.md) | versionCode via run_number och släpp-race mellan dev och main | Build/CI |
+| [x] | [BLD-04](BLD-04-ci-kor-inga-tester-och-migreringstester-hoppas-over.md) | CI kör varken analys eller tester; migreringstester skippade | Build/CI |
 | [x] | [BLD-05](BLD-05-oppinnade-actions-och-for-breda-token-rattigheter.md) | Ospikade GitHub Actions och contents: write för alla jobb | Build/CI |
 | [x] | [CORE-02](CORE-02-apps-service-category-edge-cases.md) | AppsService kraschar eller tappar ordning när kategorier saknas, skapas eller start misslyckas | Flutter-kärna |
-| [ ] | [CORE-04](CORE-04-sjalvuppdateraren-kan-installera-fel-apk.md) | Självuppdateraren kan välja fel APK (Tazama Link) och saknar timeout, storleks- och integritetskontroll | Flutter-kärna |
+| [x] | [CORE-04](CORE-04-sjalvuppdateraren-kan-installera-fel-apk.md) | Självuppdateraren kan välja fel APK (Tazama Link) och saknar timeout, storleks- och integritetskontroll | Flutter-kärna |
 | [x] | [CORE-05](CORE-05-bildspel-utan-timeout-och-overlappande-hamtningar.md) | Unsplash/Reddit-bildspel saknar timeout, kan köra överlappande hämtningar och laddar originalbilder i RAM | Flutter-kärna |
 | [x] | [CORE-06](CORE-06-watch-next-postercache-vaxer-och-fel-provas-aldrig-om.md) | Watch Next – postercachen växer utan gräns och misslyckade affischer prövas aldrig igen | Flutter-kärna |
 | [x] | [HA-04](HA-04-stream-errors-frozen-live.md) | Tappad kameraström visar fryst bild med "LIVE", ingen återanslutning; specialtecken i lösenord bryter | Home Assistant/mediapanel |
@@ -80,10 +80,10 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | Done | ID | Title | Area |
 | --- | --- | --- | --- |
 | [x] | [AND-09](AND-09-sma-fel-och-stadning-native.md) | Småfel och städning i native-koden (tillgänglighetstjänst, metodkanal, dialog) | TV-app native |
-| [ ] | [BLD-06](BLD-06-bygg-konfiguration-abi-minify-och-sdk-nivaer.md) | Byggkonfiguration: onödiga ABI:er, osignerat fallback, död kod, SDK-nivåer | Build/CI |
+| [x] | [BLD-06](BLD-06-bygg-konfiguration-abi-minify-och-sdk-nivaer.md) | Byggkonfiguration: onödiga ABI:er, osignerat fallback, död kod, SDK-nivåer | Build/CI |
 | [x] | [BLD-07](BLD-07-adb-skript-saknar-verifiering-och-har-personuppgifter.md) | adb-skripten: ingen kontrollsumma, fel APK-fallback, IP-adresser i kommentarer | Build/CI |
 | [x] | [BLD-08](BLD-08-arc-och-flauncher-rester-i-repot.md) | Arc/FLauncher-rester: pubspec, kanalnamn, tester, licensrubriker | Build/CI |
-| [ ] | [CORE-07](CORE-07-databas-migreringar-och-arc-rester.md) | Småfel i kärnan – otestade DB-migreringar v6-v10, SQLite på huvudisolaten och Arc-rester | Flutter-kärna |
+| [~] | [CORE-07](CORE-07-databas-migreringar-och-arc-rester.md) | Småfel i kärnan – otestade DB-migreringar v6-v10, SQLite på huvudisolaten och Arc-rester | Flutter-kärna |
 | [x] | [HA-10](HA-10-url-and-error-handling-nits.md) | Småfel i URL-hantering och felvisning för Home Assistant | Home Assistant/mediapanel |
 | [x] | [LNK-06](LNK-06-servrarnas-livscykel-kantfall.md) | Livscykel-kantfall i Link-servrarna – läckt port/NSD-registrering, ingen omstart efter nätfel, fel socket stängs | Tazama Link |
 | [x] | [LNK-07](LNK-07-protocol-md-avviker-fran-koden.md) | PROTOCOL.md avviker från koden och en gammal scrcpy-kommentar ligger kvar i manifestet | Tazama Link |

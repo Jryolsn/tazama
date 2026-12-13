@@ -1,7 +1,7 @@
 # BLD-06: Byggkonfiguration: onödiga ABI:er, osignerat fallback, död kod, SDK-nivåer
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #52, delvis)
 > Allvarlighet: **low**
 > Område: Build/CI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
@@ -53,3 +53,7 @@
 ## Så testar vi
 
 - [ ] `flutter build apk --release --flavor github --target-platform android-arm` lokalt med `SIDELOAD_SIGNING=true`; installera på TV, starta, öppna snabbpanel och Home Assistant.
+
+## Utfall
+
+2026-12-13, PR #52: CI bygger fortfarande arm64 och universal-APK, eftersom en snävare ABI-lista krockar med Flutter-pluginets `abiFilters`. Tazama Link minifieras fortfarande inte. `test/flauncher_test.dart` är skippad tills den skrivs om för taskbar-hemmet (se `STATUS.md`).
