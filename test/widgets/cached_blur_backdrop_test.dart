@@ -48,64 +48,6 @@ void main() {
     wallpaperService = MockWallpaperService();
   });
 
-  testWidgets('CachedBlurBackdrop displays prebakedBlur directly without error', (tester) async {
-    final image = await _createTestImage(100, 100, Colors.red);
-
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [ChangeNotifierProvider<WallpaperService>.value(value: wallpaperService)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: CachedBlurBackdrop(sigma: 5, prebakedBlur: image, child: const Text('Backdrop child')),
-          ),
-        ),
-      ),
-    );
-
-    await tester.pumpAndSettle();
-
-    expect(find.text('Backdrop child'), findsOneWidget);
-    expect(find.byType(CachedBlurBackdrop), findsOneWidget);
-
-    image.dispose();
-  });
-
-  testWidgets('CachedBlurBackdrop crossfades when prebakedBlur changes', (tester) async {
-    final image1 = await _createTestImage(100, 100, Colors.red);
-    final image2 = await _createTestImage(100, 100, Colors.blue);
-
-    final blurNotifier = ValueNotifier<ui.Image?>(image1);
-
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [ChangeNotifierProvider<WallpaperService>.value(value: wallpaperService)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: ValueListenableBuilder<ui.Image?>(
-              valueListenable: blurNotifier,
-              builder: (context, blur, _) {
-                return CachedBlurBackdrop(sigma: 5, prebakedBlur: blur, child: const Text('Backdrop child'));
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.pumpAndSettle();
-
-    // Change to image2
-    blurNotifier.value = image2;
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Backdrop child'), findsOneWidget);
-
-    image1.dispose();
-    image2.dispose();
-  });
-
   Widget wrap(Widget child) => MultiProvider(
     providers: [ChangeNotifierProvider<WallpaperService>.value(value: wallpaperService)],
     child: MaterialApp(home: Scaffold(body: child)),

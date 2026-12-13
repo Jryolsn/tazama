@@ -19,6 +19,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -45,61 +46,77 @@ class DateTimeWidget extends StatefulWidget {
 class _DateTimeWidgetState extends State<DateTimeWidget> {
   late DateFormat _dateFormat;
   late DateTime   _now;
-  late Timer      _timer;
+  Timer?          _timer;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
 
     _dateFormat = DateFormat(widget._dateTimeFormatString, Platform.localeName);
-    _now = DateTime.now();
-    _timer = Timer.periodic(widget.updateInterval ?? _defaultInterval(), (_) => _refreshTime());
+    _now = clock.now();
+    _schedule();
+    // The CPU may have slept in standby; show the right time straight away.
+    _lifecycle = AppLifecycleListener(onResume: _tick);
   }
 
-  /// Returns 1-second interval if format contains seconds, otherwise 1-minute.
-  Duration _defaultInterval() {
+  bool get _showsSeconds {
     final fmt = widget._dateTimeFormatString;
-    return (fmt.contains('s') || fmt.contains('S'))
-        ? const Duration(seconds: 1)
-        : const Duration(minutes: 1);
+    return fmt.contains('s') || fmt.contains('S');
+  }
+
+  /// Fires on the next second or minute boundary (whichever the format shows),
+  /// or after [DateTimeWidget.updateInterval] if that comes first, so the
+  /// display never lags behind the real clock.
+  void _schedule() {
+    _timer?.cancel();
+    final now = clock.now();
+    final sinceSecond = Duration(milliseconds: now.millisecond, microseconds: now.microsecond);
+    final toBoundary = _showsSeconds
+        ? const Duration(seconds: 1) - sinceSecond
+        : Duration(seconds: 60 - now.second) - sinceSecond;
+    final interval = widget.updateInterval;
+    _timer = Timer(interval != null && interval < toBoundary ? interval : toBoundary, _tick);
+  }
+
+  void _tick() {
+    if (!mounted) return;
+    setState(() => _now = clock.now());
+    _schedule();
   }
 
   @override
   void didUpdateWidget(DateTimeWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    
-    // Update format if it changed
-    if (oldWidget._dateTimeFormatString != widget._dateTimeFormatString) {
+
+    final formatChanged = oldWidget._dateTimeFormatString != widget._dateTimeFormatString;
+    if (formatChanged) {
       _dateFormat = DateFormat(widget._dateTimeFormatString, Platform.localeName);
-      setState(() {
-        _now = DateTime.now();
-      });
+    }
+    if (formatChanged || oldWidget.updateInterval != widget.updateInterval) {
+      _now = clock.now();
+      _schedule();
     }
   }
 
   @override
   void dispose() {
-    _timer.cancel();
+    _timer?.cancel();
+    _lifecycle.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final formattedText = _dateFormat.format(_now);
-    
+
     if (widget.animate) {
       return AnimatedTimeDisplay(
         displayText: formattedText,
         textStyle: widget.textStyle,
       );
     }
-    
-    return Text(formattedText, style: widget.textStyle);
-  }
 
-  void _refreshTime() {
-    setState(() {
-      _now = DateTime.now();
-    });
+    return Text(formattedText, style: widget.textStyle);
   }
 }

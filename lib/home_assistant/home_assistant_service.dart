@@ -372,12 +372,54 @@ class HomeAssistantService extends ChangeNotifier {
       final response =
           await http.get(Uri.parse('$url/api/states'), headers: _headers).timeout(const Duration(seconds: 8));
       if (response.statusCode != 200) return null;
-      return (jsonDecode(response.body) as List)
-          .map((e) => HaEntity.fromJson(e as Map<String, dynamic>))
-          .toList();
+      // Often hundreds of kB: decode off the UI isolate.
+      return await compute(_decodeStates, response.body);
     } catch (_) {
       return null;
     }
+  }
+
+  /// Current state of just [ids], one small request each, so the UI isolate never decodes
+  /// the whole /api/states list. Null when the server can't be reached.
+  Future<HaSnapshot?> fetchStatesOf(Iterable<String> ids) async {
+    if (!isConfigured) return null;
+    final unique = ids.toSet();
+    if (unique.isEmpty) return HaSnapshot(const {}, const {});
+    final client = _client ??= http.Client();
+    try {
+      final responses = await Future.wait(
+        unique.map(
+          (id) => client
+              .get(Uri.parse('$url/api/states/${Uri.encodeComponent(id)}'), headers: _headers)
+              .timeout(const Duration(seconds: 8))
+              .then((r) => (id, r)),
+        ),
+      );
+      final entities = <String, HaEntity>{};
+      final missing = <String>{};
+      for (final (id, response) in responses) {
+        if (response.statusCode == 404) {
+          missing.add(id);
+        } else if (response.statusCode == 200) {
+          final entity = HaEntity.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+          entities[entity.entityId] = entity;
+        } else {
+          return null;
+        }
+      }
+      return HaSnapshot(entities, missing);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Kept open between polls so each one reuses the connection.
+  http.Client? _client;
+
+  @override
+  void dispose() {
+    _client?.close();
+    super.dispose();
   }
 
   Future<bool> callService(String domain, String service, String entityId, [Map<String, dynamic>? data]) async {
@@ -525,6 +567,19 @@ class HomeAssistantService extends ChangeNotifier {
   Map<String, String> get authHeaders => {'Authorization': 'Bearer $_token'};
 }
 
+List<HaEntity> _decodeStates(String body) =>
+    (jsonDecode(body) as List).map((e) => HaEntity.fromJson(e as Map<String, dynamic>)).toList();
+
+/// A snapshot from [HomeAssistantService.fetchStatesOf].
+class HaSnapshot {
+  final Map<String, HaEntity> entities;
+
+  /// Asked-for ids that Home Assistant doesn't know (renamed or removed).
+  final Set<String> missing;
+
+  HaSnapshot(this.entities, this.missing);
+}
+
 class HaEntity {
   final String entityId;
   final String state;
@@ -537,6 +592,10 @@ class HaEntity {
         json['state']?.toString() ?? '',
         (json['attributes'] as Map?)?.cast<String, dynamic>() ?? const {},
       );
+
+  /// Same state and attributes, so a widget showing it needn't rebuild.
+  bool sameAs(HaEntity other) =>
+      entityId == other.entityId && state == other.state && jsonEncode(attributes) == jsonEncode(other.attributes);
 
   String get domain => entityId.split('.').first;
   String get name => attributes['friendly_name'] as String? ?? entityId;

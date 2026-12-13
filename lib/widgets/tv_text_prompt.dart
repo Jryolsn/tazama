@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flauncher/channels.dart';
 
-const _channel = MethodChannel('me.efesser.flauncher/method');
+const _channel = MethodChannel(mainMethodChannelName);
 
 enum TvTextKind { text, url }
 

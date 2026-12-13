@@ -88,6 +88,7 @@ tools/dev/screenshot.sh      # saves .screenshots/tv.png from the dev TV
   and extend `test/database_migration_test.dart`.
 - Signing: old sideload key plus the private Tazama key via a v3 lineage, see `docs/signing.md`.
 - PR titles are checked by `lint-pr-title.yml` (Conventional Commits, see CONTRIBUTING.md).
+- Before pushing workflow changes run `tools/ci/lint-workflows.sh` (needs `brew install actionlint`); CI runs the same check. Never use `pull_request_target`: GitHub blocks it in public repos.
 - Remote `upstream` = meddouribadis/arclauncher for cherry-picking fixes.
 
 ## Workflow

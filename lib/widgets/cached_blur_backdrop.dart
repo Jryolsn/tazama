@@ -37,65 +37,13 @@ import 'package:provider/provider.dart';
 /// Falls back to a live [BackdropFilter] while the snapshot is being prepared
 /// or when the wallpaper is a video (which is not static).
 ///
-/// Full-screen blurred wallpaper layer (no foreground content).
-class CachedBlurLayer extends StatefulWidget {
-  final double sigma;
-  final ImageProvider? imageProvider;
-  final Object? imageKey;
-  final ui.Image? prebakedBlur;
-
-  /// While hidden, skip re-snapshotting; the stale snapshot is refreshed once shown.
-  final bool hidden;
-
-  const CachedBlurLayer({
-    super.key,
-    required this.sigma,
-    this.imageProvider,
-    this.imageKey,
-    this.prebakedBlur,
-    this.hidden = false,
-  });
-
-  @override
-  State<CachedBlurLayer> createState() => _CachedBlurLayerState();
-}
-
-class _CachedBlurLayerState extends _CachedBlurBackgroundState<CachedBlurLayer> {
-  @override
-  double get sigma => widget.sigma;
-
-  @override
-  ImageProvider? get customImageProvider => widget.imageProvider;
-
-  @override
-  Object? get customImageKey => widget.imageKey;
-
-  @override
-  ui.Image? get prebakedBlur => widget.prebakedBlur;
-
-  @override
-  bool get hidden => widget.hidden;
-
-  @override
-  Widget buildBlurContent(Widget blurBackground) => blurBackground;
-
-  @override
-  Widget buildLiveBlur() => const SizedBox.expand();
-}
-
 class CachedBlurBackdrop extends StatefulWidget {
   final double sigma;
-  final ImageProvider? imageProvider;
-  final Object? imageKey;
-  final ui.Image? prebakedBlur;
   final Widget child;
 
   const CachedBlurBackdrop({
     super.key,
     required this.sigma,
-    this.imageProvider,
-    this.imageKey,
-    this.prebakedBlur,
     required this.child,
   });
 
@@ -103,20 +51,22 @@ class CachedBlurBackdrop extends StatefulWidget {
   State<CachedBlurBackdrop> createState() => _CachedBlurBackdropState();
 }
 
-class _CachedBlurBackdropState extends _CachedBlurBackgroundState<CachedBlurBackdrop> {
+class _CachedBlurBackdropState extends State<CachedBlurBackdrop> {
+  ui.Image? _blurred;
+  Size _builtSize = Size.zero;
+  int _builtRevision = -1;
+  String? _builtGradientId;
+  double _builtSigma = -1;
+  bool _building = false;
+
   @override
+  void dispose() {
+    _blurred?.dispose();
+    super.dispose();
+  }
+
   double get sigma => widget.sigma;
 
-  @override
-  ImageProvider? get customImageProvider => widget.imageProvider;
-
-  @override
-  Object? get customImageKey => widget.imageKey;
-
-  @override
-  ui.Image? get prebakedBlur => widget.prebakedBlur;
-
-  @override
   Widget buildBlurContent(Widget blurBackground) {
     return Stack(
       fit: StackFit.passthrough,
@@ -128,35 +78,7 @@ class _CachedBlurBackdropState extends _CachedBlurBackgroundState<CachedBlurBack
   }
 
   // Same tree shape as [buildBlurContent] so the child isn't remounted when the snapshot swaps in.
-  @override
   Widget buildLiveBlur() => buildBlurContent(const SizedBox.shrink());
-}
-
-abstract class _CachedBlurBackgroundState<T extends StatefulWidget> extends State<T> {
-  ui.Image? _blurred;
-  Size _builtSize = Size.zero;
-  int _builtRevision = -1;
-  String? _builtGradientId;
-  double _builtSigma = -1;
-  Object? _builtCustomKey;
-  bool _building = false;
-
-  @override
-  void dispose() {
-    _blurred?.dispose();
-    super.dispose();
-  }
-
-  double get sigma;
-
-  ImageProvider? get customImageProvider => null;
-  Object? get customImageKey => null;
-  ui.Image? get prebakedBlur => null;
-  bool get hidden => false;
-
-  Widget buildBlurContent(Widget blurBackground);
-
-  Widget buildLiveBlur();
 
   Future<void> _build(WallpaperService service, Size size, double dpr) async {
     if (_building) return;
@@ -164,7 +86,6 @@ abstract class _CachedBlurBackgroundState<T extends StatefulWidget> extends Stat
     // Captured before any await so a wallpaper change during decoding is not marked as built.
     final revision = service.wallpaperRevision;
     final builtSigma = sigma;
-    final customKey = customImageKey;
     try {
       final double targetWidth = math.min(size.width * dpr, 960.0);
       final double targetHeight = math.min(size.height * dpr, 540.0);
@@ -173,7 +94,7 @@ abstract class _CachedBlurBackgroundState<T extends StatefulWidget> extends Stat
       final rect = Rect.fromLTWH(0, 0, pxWidth.toDouble(), pxHeight.toDouble());
 
       ui.Image? source;
-      final provider = customImageProvider ?? service.wallpaper;
+      final provider = service.wallpaper;
       final gradientId = provider == null ? service.gradient.uuid : null;
       if (provider != null) {
         try {
@@ -223,7 +144,6 @@ abstract class _CachedBlurBackgroundState<T extends StatefulWidget> extends Stat
         _builtRevision = revision;
         _builtGradientId = gradientId;
         _builtSigma = builtSigma;
-        _builtCustomKey = customKey;
       });
     } finally {
       _building = false;
@@ -250,10 +170,9 @@ abstract class _CachedBlurBackgroundState<T extends StatefulWidget> extends Stat
 
   @override
   Widget build(BuildContext context) {
-    final prebaked = prebakedBlur;
     final service = context.watch<WallpaperService>();
-    // Video wallpapers are not static: keep the live blur ONLY if no custom image provider is given.
-    if (prebaked == null && customImageProvider == null && service.wallpaperVideoFile != null) {
+    // Video wallpapers are not static: keep the live blur.
+    if (service.wallpaperVideoFile != null) {
       return buildLiveBlur();
     }
 
@@ -261,27 +180,24 @@ abstract class _CachedBlurBackgroundState<T extends StatefulWidget> extends Stat
       builder: (context, constraints) {
         final screen = MediaQuery.sizeOf(context);
         final dpr = MediaQuery.devicePixelRatioOf(context);
-        if (prebaked == null) {
-          final gradientId = (customImageProvider ?? service.wallpaper) == null ? service.gradient.uuid : null;
-          final stale =
-              _blurred == null ||
-              _builtSize != screen ||
-              _builtRevision != service.wallpaperRevision ||
-              _builtGradientId != gradientId ||
-              _builtSigma != sigma ||
-              _builtCustomKey != customImageKey;
-          if (stale && !hidden && screen.width > 0 && screen.height > 0) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _build(service, screen, dpr);
-            });
-          }
+        final gradientId = service.wallpaper == null ? service.gradient.uuid : null;
+        final stale =
+            _blurred == null ||
+            _builtSize != screen ||
+            _builtRevision != service.wallpaperRevision ||
+            _builtGradientId != gradientId ||
+            _builtSigma != sigma;
+        if (stale && screen.width > 0 && screen.height > 0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _build(service, screen, dpr);
+          });
         }
-        final image = prebaked ?? _blurred;
+        final image = _blurred;
         // Keep the previous snapshot while a new one is built to avoid a blur-less flash.
         if (image == null) {
           return buildLiveBlur();
         }
-        // Crossfade snapshots in step with the immersive hero background (600ms in flauncher.dart).
+        // Crossfade when the wallpaper changes.
         return buildBlurContent(
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 600),

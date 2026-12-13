@@ -314,11 +314,16 @@ class _CategorySettingsState extends State<_CategorySettings>
 
   @override
   void dispose() {
-    super.dispose();
-
+    // The scope outlives this page, so give it back its own handler.
+    _scope?.onKeyEvent = _previousOnKeyEvent;
+    _scope = null;
     _nameController.dispose();
     _textFieldFocusNode.dispose();
+    super.dispose();
   }
+
+  FocusScopeNode? _scope;
+  FocusOnKeyEventCallback? _previousOnKeyEvent;
 
   @override
   void initState() {
@@ -349,6 +354,10 @@ class _CategorySettingsState extends State<_CategorySettings>
     super.didChangeDependencies();
 
     final FocusScopeNode focusScopeNode = FocusScope.of(context);
+    if (identical(focusScopeNode, _scope)) return;
+    _scope?.onKeyEvent = _previousOnKeyEvent;
+    _scope = focusScopeNode;
+    _previousOnKeyEvent = focusScopeNode.onKeyEvent;
     focusScopeNode.onKeyEvent = (node, keyEvent) {
       if (_textFieldFocusNode.hasFocus && (keyEvent.logicalKey == LogicalKeyboardKey.arrowUp || keyEvent.logicalKey == LogicalKeyboardKey.arrowDown)) {
         if (!_ignoreTextFieldKeyEvent) {

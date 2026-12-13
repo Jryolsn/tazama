@@ -22,6 +22,7 @@ on:
       - "NOTICE"
       - "tools/**"
       - ".github/workflows/lint-pr-title.yml"
+      - ".github/workflows/lint-workflows.yml"
   workflow_dispatch:
 
 env:
@@ -233,9 +234,12 @@ jobs:
             apk=$(ls dist/$3 2>/dev/null | head -1 || true)
             [ -n "$apk" ] || { echo "No $title APK in this run."; return 0; }
             local tag="${prefix}${VERSION}"
+            # tools/tv checks downloads against this.
+            local sums; sums="$(mktemp -d)/SHA256SUMS"
+            (cd dist && sha256sum "${apk##*/}") > "$sums"
             if grep -qx "$tag" <<< "$tags"; then
-              # Re-run of a run that already created it: replace the asset.
-              gh release upload "$tag" "$apk" --clobber
+              # Re-run of a run that already created it: replace the assets.
+              gh release upload "$tag" "$apk" "$sums" --clobber
               return 0
             fi
             # A later run already published this app: never let an older build become the newest.
@@ -244,7 +248,7 @@ jobs:
               echo "::notice::$title run $newest is already published; skipping run $GITHUB_RUN_NUMBER."
               return 0
             fi
-            gh release create "$tag" "$apk" $prerelease \
+            gh release create "$tag" "$apk" "$sums" $prerelease \
               --target "$GITHUB_SHA" --title "$title $VERSION" --notes "$notes"
           }
           publish v "Tazama" "tazama-tv-*.apk"
