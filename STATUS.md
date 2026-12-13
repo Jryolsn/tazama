@@ -9,6 +9,8 @@ how to work in this repo: `AGENT.md`.
 - Signing (2026-12-12): CI adds a private key (GitHub secrets) on top of the public sideload key via a v3 lineage,
   so devices update in place and then reject the old key. Owner runs `tools/signing/create-release-key.sh` once;
   rollout steps in `docs/signing.md`. Actions pinned by SHA, only `publish` has write access.
+- CI lint (2026-12-12): PR-title check moved from `pull_request_target` (blocked by GitHub since 2026-12-02,
+  every run was "startup failure") to `pull_request`. New "Lint workflows" job + `tools/ci/lint-workflows.sh` (actionlint).
 - Link protocol v2 (2026-12-12, code review LNK-01/02/05/07): code pairing no longer sends the TV key; it runs ECDH
   and gives the phone its own key (`pkey.<phoneId>` on the TV), and the TV only tries the code with phones that
   advertise `pair=1`. Both sides now prove the key (labelled MACs, `TZC2`/`TZW2`), handshakes are pooled with a

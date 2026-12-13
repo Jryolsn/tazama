@@ -20,6 +20,7 @@ on:
       - "NOTICE"
       - "tools/**"
       - ".github/workflows/lint-pr-title.yml"
+      - ".github/workflows/lint-workflows.yml"
   workflow_dispatch:
 
 env:
