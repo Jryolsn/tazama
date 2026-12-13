@@ -52,7 +52,7 @@ class LauncherState extends ChangeNotifier
     LauncherState launcherState = context.read<LauncherState>();
     SettingsService settingsService = context.read<SettingsService>();
 
-    // Closing Arc would drop the user on the stock home screen it is meant to replace.
+    // Closing Tazama would drop the user on the stock home screen it is meant to replace.
     if (kDebugMode || launcherState.isDefaultLauncher || settingsService.replaceLauncher) {
       launcherState.refresh(appsService);
     }

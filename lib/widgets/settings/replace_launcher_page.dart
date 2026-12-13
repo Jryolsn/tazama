@@ -4,7 +4,7 @@ import 'package:flauncher/widgets/settings/settings_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Lets Arc take over Home without making it the default launcher, so the stock home screen can stay
+/// Lets Tazama take over Home without making it the default launcher, so the stock home screen can stay
 /// installed. The accessibility service does the work (ArcAccessibilityService, key "replace_launcher").
 class ReplaceLauncherPage extends StatefulWidget {
   static const String routeName = "replace_launcher_panel";

@@ -1,7 +1,7 @@
 # CORE-07: Småfel i kärnan – otestade DB-migreringar v6-v10, SQLite på huvudisolaten och Arc-rester
 
 > Skapad: 2026-12-10
-> Status: **PARTIAL** (punkt 1–3 i PR #52; punkt 4 kvar)
+> Status: **DONE** (punkt 1–3 i PR #52, punkt 4 i PR #33)
 > Allvarlighet: **low**
 > Område: Flutter-kärna
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
@@ -59,4 +59,6 @@ Samlade lågprioriterade fynd:
 
 ## Utfall
 
-2026-12-13, PR #52: punkt 1–3 klara. Kvar: punkt 4 (Arc-kommentarer och oöversatta strängar i lås-UI:t).
+2026-12-13, PR #52: punkt 1–3 klara.
+
+2026-12-13, PR #33: punkt 4, kommentarer som syftade på appen som "Arc" säger nu "Tazama". Avsiktliga hänvisningar till Arc (porterad design, about-dialogen, kanalnamn) är kvar. Att flytta lås-texterna till ARB hoppades över: appen är bara på engelska och övriga inställningssidor har också texterna direkt i koden, så det blir en egen ticket om appen ska översättas.
