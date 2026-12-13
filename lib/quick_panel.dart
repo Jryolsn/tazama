@@ -1,9 +1,9 @@
 /*
- * Arc quick settings: a trimmed settings panel that opens on top of whatever app is playing
- * (hold Back or the YouTube button; hold Home for the media panel), built from the same widgets as Arc's own settings.
+ * Tazama quick settings: a trimmed settings panel that opens on top of whatever app is playing
+ * (hold Back or the YouTube button; hold Home for the media panel), built from the same widgets as Tazama's own settings.
  *
  * It runs in its own Flutter engine inside QuickPanelActivity, a see-through activity, so it sits under
- * Arc's dim layer and is dimmed along with the picture.
+ * Tazama's dim layer and is dimmed along with the picture.
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -101,7 +101,7 @@ Future<void> quickPanelMain() async {
         return null;
       }
       _mode.value = mode;
-      // Arc's settings may have changed since last time.
+      // Tazama's settings may have changed since last time.
       await prefs.reload();
       await brightness.applyCurrentSlotBrightness();
       await lock.refresh();
@@ -419,7 +419,7 @@ class _VpnSection extends StatelessWidget {
         final textTheme = Theme.of(context).textTheme;
 
         final place = [vpn.flag, vpn.city ?? vpn.country].whereType<String>().join(' ');
-        // covered: true/false when Arc can see the VPN's app list, null when it can't.
+        // covered: true/false when Tazama can see the VPN's app list, null when it can't.
         final covered = app['covered'] as bool?;
         final onVpn = vpn.up && covered != false;
         final String vpnLine;

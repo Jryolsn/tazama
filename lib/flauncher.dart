@@ -56,7 +56,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) => _openSettingsIfAsked());
   }
 
-  /// The quick panel (hold Back / YouTube button) can ask Arc to open its settings.
+  /// The quick panel (hold Back / YouTube button) can ask Tazama to open its settings.
   Future<void> _openSettingsIfAsked() async {
     try {
       final target = await mainMethodChannel.invokeMethod<Object?>('consumeOpenSettings');

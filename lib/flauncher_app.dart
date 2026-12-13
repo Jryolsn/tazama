@@ -89,7 +89,7 @@ class FLauncherApp extends StatelessWidget
   }
 }
 
-/// Arc's dark theme, also used by the quick panel that opens on top of other apps.
+/// Tazama's dark theme, also used by the quick panel that opens on top of other apps.
 ThemeData arcTheme(Color accentColor) {
   final text = Typography.material2018().englishLike.merge(Typography.material2018().white).apply(
         fontSizeFactor: 0.9,

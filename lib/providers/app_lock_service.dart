@@ -1,5 +1,5 @@
 /*
- * App lock for Arc: locked apps ask for a PIN however they are opened.
+ * App lock for Tazama: locked apps ask for a PIN however they are opened.
  * The lock itself is enforced natively (accessibility service + PIN screen); this keeps the UI in sync.
  *
  * This program is free software: you can redistribute it and/or modify
@@ -43,7 +43,7 @@ class AppLockService extends ChangeNotifier {
   Set<String> get lockedPackages => _locked;
   bool get hasPin => _hasPin;
 
-  /// False when Arc's accessibility service is off: then nothing is actually locked.
+  /// False when Tazama's accessibility service is off: then nothing is actually locked.
   bool get isActive => _isActive;
   int get relockMinutes => _relockMinutes;
 

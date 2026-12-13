@@ -1,5 +1,5 @@
 /*
- * VPN guard for Arc: chosen apps only run while a VPN is up, with any VPN app.
+ * VPN guard for Tazama: chosen apps only run while a VPN is up, with any VPN app.
  * Enforced natively (accessibility service + VPN screen); this keeps the UI and the indicator in sync.
  *
  * This program is free software: you can redistribute it and/or modify
@@ -24,7 +24,7 @@ class VpnStatus {
   final String? vpnApp;
   final String? vpnAppPackage;
 
-  /// Arc may read which apps the VPN covers (DUMP permission, granted over adb).
+  /// Tazama may read which apps the VPN covers (DUMP permission, granted over adb).
   final bool canCheckApps;
 
   const VpnStatus({
