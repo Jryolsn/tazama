@@ -76,7 +76,7 @@ jobs:
               -e '^analysis_options\.yaml$' <<< "$files" && check=true
             echo "$tv $link $check"
           }
-          out() { echo "tv=$1" >> "$GITHUB_OUTPUT"; echo "link=$2" >> "$GITHUB_OUTPUT"; echo "check=$3" >> "$GITHUB_OUTPUT"; }
+          out() { printf 'tv=%s\nlink=%s\ncheck=%s\n' "$1" "$2" "$3" >> "$GITHUB_OUTPUT"; }
 
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             out true true true; exit 0
@@ -223,15 +223,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.name }}
         run: |
-          prerelease=""
-          [ "$GITHUB_REF_NAME" = "main" ] || prerelease="--prerelease"
+          prerelease=()
+          [ "$GITHUB_REF_NAME" = "main" ] || prerelease=(--prerelease)
           notes="$(git log -1 --format=%B "$GITHUB_SHA")"
           tags=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
 
           # $1 tag prefix, $2 title prefix, $3 asset glob.
           publish() {
-            local prefix="$1" title="$2" apk newest
-            apk=$(ls dist/$3 2>/dev/null | head -1 || true)
+            local prefix="$1" title="$2" apk newest matches
+            shopt -s nullglob
+            # shellcheck disable=SC2206 # $3 is a glob on purpose
+            matches=($3)
+            apk="${matches[0]:-}"
             [ -n "$apk" ] || { echo "No $title APK in this run."; return 0; }
             local tag="${prefix}${VERSION}"
             # tools/tv checks downloads against this.
@@ -248,11 +251,11 @@ jobs:
               echo "::notice::$title run $newest is already published; skipping run $GITHUB_RUN_NUMBER."
               return 0
             fi
-            gh release create "$tag" "$apk" "$sums" $prerelease \
+            gh release create "$tag" "$apk" "$sums" "${prerelease[@]}" \
               --target "$GITHUB_SHA" --title "$title $VERSION" --notes "$notes"
           }
-          publish v "Tazama" "tazama-tv-*.apk"
-          publish link-v "Tazama Link" "tazama-link-*.apk"
+          publish v "Tazama" "dist/tazama-tv-*.apk"
+          publish link-v "Tazama Link" "dist/tazama-link-*.apk"
       - name: Keep only the 10 newest pre-releases per app
         if: github.ref_name == 'dev'
         env:
