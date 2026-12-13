@@ -1,7 +1,7 @@
 # CORE-05: Unsplash/Reddit-bildspel saknar timeout, kan köra överlappande hämtningar och laddar originalbilder i RAM
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #50, kontrollera på TV)
 > Allvarlighet: **medium**
 > Område: Flutter-kärna
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

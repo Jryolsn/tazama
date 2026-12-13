@@ -1,7 +1,7 @@
 # UI-07: Klockan i statusraden och på skrivbordet kan ligga upp till en minut efter
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #50, kontrollera på TV)
 > Allvarlighet: **medium**
 > Område: Flutter-UI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

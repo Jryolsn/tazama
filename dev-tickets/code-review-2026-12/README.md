@@ -58,8 +58,8 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [x] | [BLD-05](BLD-05-oppinnade-actions-och-for-breda-token-rattigheter.md) | Ospikade GitHub Actions och contents: write för alla jobb | Build/CI |
 | [x] | [CORE-02](CORE-02-apps-service-category-edge-cases.md) | AppsService kraschar eller tappar ordning när kategorier saknas, skapas eller start misslyckas | Flutter-kärna |
 | [ ] | [CORE-04](CORE-04-sjalvuppdateraren-kan-installera-fel-apk.md) | Självuppdateraren kan välja fel APK (Tazama Link) och saknar timeout, storleks- och integritetskontroll | Flutter-kärna |
-| [ ] | [CORE-05](CORE-05-bildspel-utan-timeout-och-overlappande-hamtningar.md) | Unsplash/Reddit-bildspel saknar timeout, kan köra överlappande hämtningar och laddar originalbilder i RAM | Flutter-kärna |
-| [ ] | [CORE-06](CORE-06-watch-next-postercache-vaxer-och-fel-provas-aldrig-om.md) | Watch Next – postercachen växer utan gräns och misslyckade affischer prövas aldrig igen | Flutter-kärna |
+| [x] | [CORE-05](CORE-05-bildspel-utan-timeout-och-overlappande-hamtningar.md) | Unsplash/Reddit-bildspel saknar timeout, kan köra överlappande hämtningar och laddar originalbilder i RAM | Flutter-kärna |
+| [x] | [CORE-06](CORE-06-watch-next-postercache-vaxer-och-fel-provas-aldrig-om.md) | Watch Next – postercachen växer utan gräns och misslyckade affischer prövas aldrig igen | Flutter-kärna |
 | [x] | [HA-04](HA-04-stream-errors-frozen-live.md) | Tappad kameraström visar fryst bild med "LIVE", ingen återanslutning; specialtecken i lösenord bryter | Home Assistant/mediapanel |
 | [x] | [HA-06](HA-06-notice-listener-auth-and-config-changes.md) | Notislyssnaren försöker om ogiltig token för evigt och märker inte ändrad adress/token | Home Assistant/mediapanel |
 | [x] | [HA-07](HA-07-spurious-notices-from-unavailable.md) | Falska sensornotiser när en sensor går från "unavailable" till "on" (HA-omstart, integration laddas om) | Home Assistant/mediapanel |
@@ -73,7 +73,7 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 | [x] | [UI-04](UI-04-blur-snapshot-fullres-and-stale.md) | Taskbarens blur-snapshot avkodar bakgrunden i full upplösning och kan fastna på gammal bakgrund | Flutter-UI |
 | [x] | [UI-05](UI-05-desktop-live-backdrop-blur.md) | Skrivbordets "Blur"-stil kör levande BackdropFilter per widget varje frame | Flutter-UI |
 | [x] | [UI-06](UI-06-desktop-ha-polling.md) | Skrivbordet hämtar alla Home Assistant-tillstånd var 5:e sekund, överlappande och utan backoff | Flutter-UI |
-| [ ] | [UI-07](UI-07-clock-not-minute-aligned.md) | Klockan i statusraden och på skrivbordet kan ligga upp till en minut efter | Flutter-UI |
+| [x] | [UI-07](UI-07-clock-not-minute-aligned.md) | Klockan i statusraden och på skrivbordet kan ligga upp till en minut efter | Flutter-UI |
 
 ## Low
 

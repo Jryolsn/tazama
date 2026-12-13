@@ -1,7 +1,7 @@
 # CORE-06: Watch Next – postercachen växer utan gräns och misslyckade affischer prövas aldrig igen
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #50, kontrollera på TV)
 > Allvarlighet: **medium**
 > Område: Flutter-kärna
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen
