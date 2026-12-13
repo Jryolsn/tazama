@@ -78,6 +78,18 @@ class MockWatchNextServiceForPanel extends ChangeNotifier implements WatchNextSe
   bool hasPosterLoadFailed(String? uri) => false;
 
   @override
+  void pause() {}
+
+  @override
+  Future<void> resume() async {}
+
+  @override
+  void retryFailedPosters() {}
+
+  @override
+  int get posterCacheSize => 0;
+
+  @override
   Future<void> launchItem(WatchNextItem item) async {}
 
   @override
