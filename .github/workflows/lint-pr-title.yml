@@ -1,7 +1,9 @@
 name: "Lint PR Title"
 
+# pull_request, not pull_request_target: GitHub blocks pull_request_target by default in public
+# repos since 2026-12-02 (runs end as "startup failure"). Reading the title needs no secrets.
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
@@ -16,7 +18,7 @@ jobs:
     name: Validate PR title
     runs-on: ubuntu-latest
     steps:
-      - uses: amannn/action-semantic-pull-request@v5
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

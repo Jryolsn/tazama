@@ -28,11 +28,11 @@ import 'package:flauncher/widgets/settings/unsplash_slideshow_panel_page.dart';
 import 'package:flauncher/widgets/tv_media_picker.dart';
 import 'package:flauncher/widgets/settings/settings_theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:flauncher/l10n/app_localizations.dart';
 
 import 'package:flauncher/widgets/rounded_switch_list_tile.dart';
+import 'package:flauncher/channels.dart';
 
 class WallpaperPanelPage extends StatelessWidget {
   static const String routeName = "wallpaper_panel";
@@ -131,7 +131,7 @@ class WallpaperPanelPage extends StatelessWidget {
               FocusableSettingsTile(
                 leading: const Icon(Icons.screenshot_monitor_rounded),
                 title: Text(localizations.screensaverSettings),
-                onPressed: () => const MethodChannel('me.efesser.flauncher/method').invokeMethod('openScreensaverSettings'),
+                onPressed: () => mainMethodChannel.invokeMethod('openScreensaverSettings'),
               ),
               FocusableSettingsTile(
                 showChevron: true,

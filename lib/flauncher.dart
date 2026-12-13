@@ -33,10 +33,10 @@ import 'package:flauncher/providers/watch_next_service.dart';
 import 'package:flauncher/widgets/focus_aware_app_bar.dart';
 import 'package:flauncher/widgets/wallpaper_video_background.dart';
 import 'package:flauncher/media_panel/media_panel_settings_page.dart';
-import 'package:flauncher/home_assistant/settings/home_assistant_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flauncher/l10n/app_localizations.dart';
+import 'package:flauncher/channels.dart';
 
 class FLauncher extends StatefulWidget {
   const FLauncher({super.key});
@@ -59,11 +59,9 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   /// The quick panel (hold Back / YouTube button) can ask Arc to open its settings.
   Future<void> _openSettingsIfAsked() async {
     try {
-      final target = await const MethodChannel('me.efesser.flauncher/method').invokeMethod<Object?>('consumeOpenSettings');
+      final target = await mainMethodChannel.invokeMethod<Object?>('consumeOpenSettings');
       if (!mounted) return;
-      if (target == 'home_assistant') {
-        openHomeAssistantSettings(context);
-      } else if (target == 'media_panel') {
+      if (target == 'media_panel') {
         showDialog(context: context, builder: (_) => const SettingsPanel(initialRoute: MediaPanelSettingsPage.routeName));
       } else if (target == 'settings' || target == true) {
         showDialog(context: context, builder: (_) => const SettingsPanel());
@@ -81,8 +79,10 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      context.read<WatchNextService>().refreshPermissionAndItems();
+    if (state == AppLifecycleState.paused) {
+      context.read<WatchNextService>().pause();
+    } else if (state == AppLifecycleState.resumed) {
+      context.read<WatchNextService>().resume();
       context.read<AppLockService>().refresh();
       context.read<BrightnessService>().applyCurrentSlotBrightness();
       _openSettingsIfAsked();
@@ -151,16 +151,16 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
           Scaffold(
             backgroundColor: Colors.transparent,
             appBar: FocusAwareAppBar(key: _appBarKey),
-            body: Selector<AppsService, bool>(
-              selector: (_, appsService) => appsService.initialized,
-              builder: (context, initialized, _) => initialized
+            body: Selector<AppsService, (bool, bool)>(
+              selector: (_, appsService) => (appsService.initialized, appsService.initError != null),
+              builder: (context, state, _) => state.$1
                   ? Column(
                       children: [
                         Expanded(child: Desktop(key: _desktopKey)),
                         Taskbar(onUpFromTop: (rect) => _desktopKey.currentState?.focusFromBelow(rect) ?? false),
                       ],
                     )
-                  : _emptyState(context),
+                  : _emptyState(context, failed: state.$2),
             ),
           ),
         ],
@@ -196,7 +196,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     }
   }
 
-  Widget _emptyState(BuildContext context) {
+  Widget _emptyState(BuildContext context, {bool failed = false}) {
     final localizations = AppLocalizations.of(context)!;
     return Center(
       child: Column(
@@ -205,6 +205,10 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
           const CircularProgressIndicator(),
           const SizedBox(height: 16),
           Text(localizations.loading, style: Theme.of(context).textTheme.titleLarge),
+          if (failed) ...[
+            const SizedBox(height: 8),
+            Text(localizations.loadingAppsFailed, style: Theme.of(context).textTheme.bodyMedium),
+          ],
         ],
       ),
     );

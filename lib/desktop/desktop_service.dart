@@ -66,18 +66,20 @@ class DesktopItem {
     final type = DesktopWidgetType.values.where((t) => t.name == json['type']).firstOrNull;
     final id = json['id'];
     if (type == null || id is! String) return null;
-    final w = (json['w'] as num?)?.toInt() ?? 1;
-    final h = (json['h'] as num?)?.toInt() ?? 1;
+    int? number(Object? value) => value is num && value.isFinite ? value.toInt() : null;
+    final ref = json['ref'];
     return DesktopItem(
       id: id,
       type: type,
-      width: w.clamp(1, kDesktopColumns),
-      height: h.clamp(1, kDesktopRows),
-      ref: json['ref'] as String?,
-      x: (json['x'] as num?)?.toInt(),
-      y: (json['y'] as num?)?.toInt(),
+      width: (number(json['w']) ?? 1).clamp(1, kDesktopColumns),
+      height: (number(json['h']) ?? 1).clamp(1, kDesktopRows),
+      ref: ref is String ? ref : null,
+      x: number(json['x']),
+      y: number(json['y']),
     );
   }
+
+  DesktopItem withId(String id) => DesktopItem(id: id, type: type, width: width, height: height, ref: ref, x: x, y: y);
 }
 
 /// Cell position of a placed widget.
@@ -152,15 +154,10 @@ Map<String, DesktopCell> layoutDesktopPage(List<DesktopItem> items) {
 
 bool desktopPageFits(List<DesktopItem> items) => layoutDesktopPage(items).length == items.length;
 
-/// The items with their resolved spots written in.
-List<DesktopItem> _placed(List<DesktopItem> items) {
-  final cells = layoutDesktopPage(items);
-  return [for (final i in items) cells[i.id] == null ? i : i.at(cells[i.id]!.x, cells[i.id]!.y)];
-}
-
 /// The desktop above the taskbar: pages of widgets, stored as JSON in preferences.
 class DesktopService extends ChangeNotifier {
   static const _pagesKey = 'desktop_pages';
+  static const _backupKey = 'desktop_pages_backup';
   static const _homePageKey = 'desktop_home_page';
   static const _borderKey = 'desktop_widget_border';
   static const _backgroundKey = 'desktop_widget_background';
@@ -219,22 +216,67 @@ class DesktopService extends ChangeNotifier {
       ];
       return;
     }
+    List<List<DesktopItem>> pages = [];
     try {
-      _pages = (jsonDecode(raw) as List)
-          .map((page) => _placed((page as List).map(DesktopItem.fromJson).whereType<DesktopItem>().toList()))
-          .toList();
-    } catch (_) {
-      _pages = [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) throw const FormatException('desktop_pages is not a list');
+      for (final page in decoded) {
+        if (page is! List) continue;
+        pages.add(page.map(DesktopItem.fromJson).whereType<DesktopItem>().toList());
+      }
+    } catch (e) {
+      // Keep what was stored so a bad save never wipes the desktop for good.
+      debugPrint('DesktopService: could not read desktop_pages, backed up: $e');
+      _prefs.setString(_backupKey, raw);
     }
-    if (_pages.isEmpty) _pages = [[]];
+    final storedHome = _prefs.getInt(_homePageKey) ?? 0;
+    final (normalized, home) = _normalize(pages, storedHome);
+    _pages = normalized;
+    final encoded = _encode(_pages);
+    if (encoded != raw) {
+      _prefs.setString(_pagesKey, encoded);
+      if (home != storedHome) _prefs.setInt(_homePageKey, home);
+    }
   }
 
+  /// Every widget gets a unique id and a cell: widgets that do not fit their page move to
+  /// a new page right after it. Returns the pages and [home] moved along with its page.
+  (List<List<DesktopItem>>, int) _normalize(List<List<DesktopItem>> pages, int home) {
+    final seen = <String>{};
+    final out = <List<DesktopItem>>[];
+    var newHome = home;
+    for (var i = 0; i < pages.length; i++) {
+      if (i == home) newHome = out.length;
+      var pending = <DesktopItem>[];
+      for (final item in pages[i]) {
+        var id = item.id;
+        while (!seen.add(id)) {
+          id = _newId();
+        }
+        pending.add(id == item.id ? item : item.withId(id));
+      }
+      do {
+        final cells = layoutDesktopPage(pending);
+        out.add([for (final item in pending) if (cells[item.id] case final c?) item.at(c.x, c.y)]);
+        final rest = [for (final item in pending) if (!cells.containsKey(item.id)) item.at(null, null)];
+        if (rest.length == pending.length) break; // cannot place anything, give up on these
+        pending = rest;
+      } while (pending.isNotEmpty);
+    }
+    if (out.isEmpty) out.add([]);
+    return (out, newHome.clamp(0, out.length - 1));
+  }
+
+  static String _encode(List<List<DesktopItem>> pages) =>
+      jsonEncode([for (final page in pages) page.map((i) => i.toJson()).toList()]);
+
   Future<void> _set(List<List<DesktopItem>> pages, {int? homePage}) async {
-    _pages = [for (final p in pages) _placed(p)];
-    if (_pages.isEmpty) _pages = [[]];
-    if (homePage != null) await _prefs.setInt(_homePageKey, homePage.clamp(0, _pages.length - 1));
+    final storedHome = _prefs.getInt(_homePageKey) ?? 0;
+    final (normalized, home) = _normalize(pages, homePage ?? storedHome);
+    _pages = normalized;
+    if (homePage != null || home != storedHome) await _prefs.setInt(_homePageKey, home);
     notifyListeners();
-    await _prefs.setString(_pagesKey, jsonEncode([for (final page in _pages) page.map((i) => i.toJson()).toList()]));
+    await _prefs.setString(_pagesKey, _encode(_pages));
   }
 
   List<List<DesktopItem>> _copy() => [for (final p in _pages) List.of(p)];
@@ -247,9 +289,13 @@ class DesktopService extends ChangeNotifier {
     final pages = _copy();
     var target = pageIndex.clamp(0, pages.length - 1);
     var item = DesktopItem(id: _newId(), type: type, width: size.$1, height: size.$2, ref: ref);
+    final home = homePage;
     if (!desktopPageFits([...pages[target], item])) {
       target++;
       pages.insert(target, []);
+      pages[target].add(item);
+      await _set(pages, homePage: target <= home ? home + 1 : home);
+      return target;
     }
     pages[target].add(item);
     await _set(pages);

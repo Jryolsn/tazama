@@ -39,11 +39,6 @@ if (flutterVersionName == null) {
     flutterVersionName = '1.0'
 }
 
-def secretProperties = new Properties()
-secretProperties.setProperty("signing_keystore_password", "${System.getenv('FLAUNCHER_KEYSTORE_PASSWORD')}")
-secretProperties.setProperty("signing_key_password", "${System.getenv('FLAUNCHER_SIGNING_KEY_PASSWORD')}")
-secretProperties.setProperty("signing_key_alias", "${System.getenv('FLAUNCHER_SIGNING_KEY_ALIAS')}")
-
 android {
     flavorDimensions += "store"
 
@@ -94,13 +89,22 @@ android {
                 keyAlias alias
                 keyPassword keyPass
             } else if (System.getenv('SIDELOAD_SIGNING') == 'true') {
-                // Jryolsn fork: fixed, non-secret key for sideloading to our own TV, so every
-                // CI build can update the previous one in place.
+                // Old public sideload key. CI adds the private Tazama key on top through a v3
+                // signing lineage (.github/scripts/sign-rotated.sh, docs/signing.md).
                 storeFile file('sideload.keystore')
                 storePassword 'android'
                 keyAlias 'sideload'
                 keyPassword 'android'
             }
+        }
+    }
+
+    // Without a key the release would come out unsigned; fail with a clear message instead.
+    gradle.taskGraph.whenReady { graph ->
+        def wantsRelease = graph.allTasks.any { it.name ==~ /(?i)(assemble|bundle|package)\w*Release/ }
+        if (wantsRelease && signingConfigs.release.storeFile == null) {
+            throw new GradleException("No release signing key. Set SIDELOAD_SIGNING=true, add storeFile to " +
+                    "local.properties, or provide upload-keystore.jks (see docs/signing.md).")
         }
     }
 
@@ -125,6 +129,8 @@ android {
             }
             reset()
             // CI publishes arm-only APKs; local release builds keep x86 for emulators.
+            // Narrowing to armeabi-v7a, dropping the universal APK or --target-platform all clash with the
+            // ndk abiFilters the Flutter plugin sets ("Conflicting configuration"), so CI builds the extra two.
             def releaseAbis = System.getenv("CI") == "true"
                 ? ["arm64-v8a", "armeabi-v7a"]
                 : ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]

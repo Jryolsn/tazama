@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Sets up a Chromecast with Google TV the way ours is: debloated, Arc as the home screen, phone casting kept
-# (Cast Fix), Arc's dimming / quick panel / app lock switched on. No root needed, everything over adb.
+# Sets up a Chromecast with Google TV the way ours is: debloated, Tazama as the home screen, phone casting kept
+# (Cast Fix), Tazama's dimming / quick panel / app lock switched on. No root needed, everything over adb.
 #
 #   TV_SERIAL=<serial> tools/tv/setup-tv.sh            # all steps, asks before each one
-#   TV_HOST=192.168.1.40 tools/tv/setup-tv.sh 4        # only step 4 (several: 4 5 6)
-#   ... setup-tv.sh --pre                              # step 4 installs the newest pre-release of Arc
+#   TV_HOST=<ip> tools/tv/setup-tv.sh 4                # only step 4 (several: 4 5 6)
+#   ... setup-tv.sh --pre                              # step 4 installs the newest pre-release of Tazama
 #
 # Steps
 #   1  snapshot     save the TV's package lists (for restore-tv.sh)
 #   2  disable      disable the packages in lists/disable.txt
 #   3  uninstall    remove the apps in lists/uninstall.txt
-#   4  arc          install Arc from GitHub releases, allow its overlay, enable its accessibility service
+#   4  tazama       install Tazama from GitHub releases, allow its overlay, enable its accessibility service
 #   5  castfix      install Cast Fix and pair it (you type the pairing code shown on the TV)
-#   6  home         make Arc the home screen: turn off Google's home screen and setup wizard
+#   6  home         make Tazama the home screen: turn off Google's home screen and setup wizard
 #   7  reboot       restart and check that Home, Wi-Fi and casting came back
 #
 # Undo with tools/tv/restore-tv.sh. Tested on Chromecast with Google TV HD (boreal), Google TV 14.
@@ -86,17 +86,17 @@ step_uninstall() {
     done
 }
 
-step_arc() {
+step_tazama() {
     local apk
-    apk="$(mktemp -d)/arc.apk"
-    download_release_apk "$ARC_REPO" "$apk" "$PRERELEASE"
+    apk="$(mktemp -d)/tazama.apk"
+    download_release_apk "$TAZAMA_REPO" "$apk" "$PRERELEASE" "$TAZAMA_APK_PATTERN"
     adb -s "$TV" install -r "$apk"
-    tv appops set "$ARC" SYSTEM_ALERT_WINDOW allow
-    enable_accessibility "$ARC_A11Y"
+    tv appops set "$TAZAMA" SYSTEM_ALERT_WINDOW allow
+    enable_accessibility "$TAZAMA_A11Y"
     # Lets the VPN guard see which apps the VPN covers.
-    tv pm grant "$ARC" android.permission.DUMP || true
-    echo "  Arc installed. Overlay allowed, accessibility service on (dim screen, quick panel, app lock, VPN guard)."
-    echo "  For updates: add https://github.com/$ARC_REPO to Obtainium (test TV: include pre-releases)."
+    tv pm grant "$TAZAMA" android.permission.DUMP || true
+    echo "  Tazama installed. Overlay allowed, accessibility service on (dim screen, quick panel, app lock, VPN guard)."
+    echo "  For updates: add https://github.com/$TAZAMA_REPO to Obtainium (test TV: include pre-releases)."
 }
 
 enable_accessibility() {
@@ -132,7 +132,7 @@ step_castfix() {
 }
 
 step_home() {
-    if ! has_package "$ARC"; then echo "  Arc is not installed (step 4); not touching Home." >&2; return 1; fi
+    if ! has_package "$TAZAMA"; then echo "  Tazama is not installed (step 4); not touching Home." >&2; return 1; fi
     if ! has_package "$CASTFIX"; then
         echo "  Cast Fix is not installed (step 5): without it phone casting stops working."
         [[ "$ASK" == true ]] && ! confirm "Go on anyway?" && return
@@ -148,10 +148,20 @@ step_home() {
         echo "  If the TV is on one of them now, forget it and connect again in Settings first, or adb drops."
         [[ "$ASK" == true ]] && ! confirm "Continue?" && return
     fi
-    tv am start -n "$ARC_HOME" >/dev/null
+    # Google's home screen only goes once Tazama is known to start and to be a Home candidate,
+    # otherwise the TV could be left without any home screen.
+    if ! tv cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME |
+        grep -qF "$TAZAMA_HOME"; then
+        echo "  Tazama is not offered as a home screen; not touching Home. Undo anything with tools/tv/restore-tv.sh." >&2
+        return 1
+    fi
+    if tv am start -W -n "$TAZAMA_HOME" | grep -qiE '^Error|Exception'; then
+        echo "  Tazama did not start; not touching Home. Undo anything with tools/tv/restore-tv.sh." >&2
+        return 1
+    fi
     tv pm disable-user --user 0 "$STOCK_HOME"
     tv pm disable-user --user 0 "$SETUP_WIZARD"
-    tv cmd package set-home-activity --user 0 "$ARC_HOME"
+    tv cmd package set-home-activity --user 0 "$TAZAMA_HOME"
     echo "  Home is now: $(home_activity)"
 }
 
@@ -174,7 +184,7 @@ step_reboot() {
 }
 
 for step in "${STEPS[@]}"; do
-    name=$(case "$step" in 1) echo snapshot ;; 2) echo disable ;; 3) echo uninstall ;; 4) echo arc ;;
+    name=$(case "$step" in 1) echo snapshot ;; 2) echo disable ;; 3) echo uninstall ;; 4) echo tazama ;;
         5) echo castfix ;; 6) echo home ;; 7) echo reboot ;; esac)
     echo
     echo "== Step $step: $name"

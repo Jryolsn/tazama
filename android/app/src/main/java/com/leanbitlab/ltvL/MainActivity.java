@@ -18,6 +18,7 @@
 
 package com.omeda.arc;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -85,6 +86,12 @@ public class MainActivity extends FlutterActivity {
     static volatile String openSettingsTarget;
     private MethodChannel.Result pendingPinResult;
     private MethodChannel homeChannel;
+    // Blocking channel work (PackageManager drawing, ContentResolver, file I/O) runs here, off the main thread.
+    private final ExecutorService io = Executors.newFixedThreadPool(2);
+    // Separate pool for per-app icon/banner work so getApplications (running on io) never waits on itself.
+    private final ExecutorService appPool = Executors.newFixedThreadPool(3);
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final int MAX_CONTENT_IMAGE_BYTES = 20 * 1024 * 1024;
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -107,6 +114,34 @@ public class MainActivity extends FlutterActivity {
         LinkWakeService.start(this);
     }
 
+    /** Open text prompt, closed with the activity so the window doesn't leak. */
+    private android.app.AlertDialog textPrompt;
+
+    @Override
+    protected void onDestroy() {
+        if (textPrompt != null && textPrompt.isShowing()) textPrompt.dismiss();
+        textPrompt = null;
+        io.shutdownNow();
+        appPool.shutdownNow();
+        super.onDestroy();
+    }
+
+    /** Runs work on the io pool and answers on the main thread. */
+    private void async(MethodChannel.Result result, java.util.concurrent.Callable<Object> work) {
+        try {
+            io.execute(() -> {
+                try {
+                    Object value = work.call();
+                    main.post(() -> result.success(value));
+                } catch (Throwable e) {
+                    main.post(() -> result.error("native", e.toString(), null));
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            result.error("native", "activity destroyed", null);
+        }
+    }
+
     /** Home pressed while Tazama is the home screen (or brought back by the accessibility service). */
     @Override
     protected void onNewIntent(@NonNull Intent intent) {
@@ -126,9 +161,15 @@ public class MainActivity extends FlutterActivity {
 
         new MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler((call, result) -> {
             switch (call.method) {
-                case "getApplications" -> result.success(getApplications());
-                case "getApplicationBanner" -> result.success(getApplicationBanner(call.arguments()));
-                case "getApplicationIcon" -> result.success(getApplicationIcon(call.arguments()));
+                case "getApplications" -> async(result, this::getApplications);
+                case "getApplicationBanner" -> {
+                    String pkg = call.arguments();
+                    async(result, () -> getApplicationBanner(pkg));
+                }
+                case "getApplicationIcon" -> {
+                    String pkg = call.arguments();
+                    async(result, () -> getApplicationIcon(pkg));
+                }
                 case "applicationExists" -> result.success(applicationExists(call.arguments()));
                 case "launchActivityFromAction" -> result.success(launchActivityFromAction(call.arguments()));
                 case "launchApp" -> result.success(launchApp(call.arguments()));
@@ -155,10 +196,12 @@ public class MainActivity extends FlutterActivity {
                     result.success(null);
                 }
                 case "openWebShortcut" -> {
-                    Intent web = new Intent(this, WebShortcutActivity.class)
+                    boolean keepData = Boolean.TRUE.equals(call.<Boolean>argument("keepData"));
+                    // Private shortcuts get their own profile so wiping it leaves kept sign-ins alone.
+                    Intent web = new Intent(this, keepData ? WebShortcutActivity.class : WebShortcutPrivateActivity.class)
                             .putExtra(WebShortcutActivity.EXTRA_URL, call.<String>argument("url"))
                             .putExtra(WebShortcutActivity.EXTRA_NAME, call.<String>argument("name"))
-                            .putExtra(WebShortcutActivity.EXTRA_KEEP_DATA, Boolean.TRUE.equals(call.<Boolean>argument("keepData")))
+                            .putExtra(WebShortcutActivity.EXTRA_KEEP_DATA, keepData)
                             .putExtra(WebShortcutActivity.EXTRA_DESKTOP, Boolean.TRUE.equals(call.<Boolean>argument("desktop")));
                     result.success(openWebShortcut(web, call.argument("packageName")));
                 }
@@ -216,7 +259,7 @@ public class MainActivity extends FlutterActivity {
                 case "canDrawOverlays" -> result.success(Settings.canDrawOverlays(this));
                 case "showNotice" -> result.success(ArcAccessibilityService.showNotice(
                         call.argument("title"), call.argument("message"), call.argument("icon"), call.argument("seconds") == null ? 8 : call.<Integer>argument("seconds"), call.argument("corner")));
-                case "promptText" -> TextPrompt.show(this, call.argument("title"), call.argument("message"),
+                case "promptText" -> textPrompt = TextPrompt.show(this, call.argument("title"), call.argument("message"),
                         call.argument("initial"), Boolean.TRUE.equals(call.argument("secret")), call.argument("kind"), result);
                 case "requestOverlayPermission" -> {
                     Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
@@ -225,13 +268,13 @@ public class MainActivity extends FlutterActivity {
                 case "openAccessibilitySettings" ->
                     result.success(tryStartActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
                 case "openWifiSettings" -> result.success(openWifiSettings());
-                case "getMediaStoreImages" -> result.success(getMediaStoreImages());
-                case "getMediaStoreVideos" -> result.success(getMediaStoreVideos());
+                case "getMediaStoreImages" -> async(result, this::getMediaStoreImages);
+                case "getMediaStoreVideos" -> async(result, this::getMediaStoreVideos);
                 case "getMediaStoreVideoThumbnail" -> {
                     Number id = call.argument("id");
                     String path = call.argument("path");
-                    result.success(getMediaStoreVideoThumbnail(
-                        id != null ? id.longValue() : -1, path));
+                    long videoId = id != null ? id.longValue() : -1;
+                    async(result, () -> getMediaStoreVideoThumbnail(videoId, path));
                 }
                 case "checkMediaPermissions" -> result.success(checkMediaPermissions());
                 case "areMediaPermissionsAvailable" -> result.success(areMediaPermissionsAvailable());
@@ -246,7 +289,7 @@ public class MainActivity extends FlutterActivity {
                 }
                 case "getWatchNextItems" -> {
                     int limit = call.arguments() != null ? (int) call.arguments() : 10;
-                    result.success(getWatchNextItems(limit));
+                    async(result, () -> getWatchNextItems(limit));
                 }
                 case "launchWatchNextItem" -> {
                     @SuppressWarnings("unchecked")
@@ -263,12 +306,12 @@ public class MainActivity extends FlutterActivity {
                 case "loadContentUriImage" -> {
                     String contentUri = (String) call.arguments();
                     if (contentUri != null) {
-                        result.success(loadContentUriImage(contentUri));
+                        async(result, () -> loadContentUriImage(contentUri));
                     } else {
                         result.success(new byte[0]);
                     }
                 }
-                default -> throw new IllegalArgumentException("Unknown method: " + call.method);
+                default -> result.notImplemented();
             }
         });
 
@@ -297,7 +340,7 @@ public class MainActivity extends FlutterActivity {
     }
 
     private List<Map<String, Serializable>> getApplications() {
-        ExecutorService executor = Executors.newFixedThreadPool(4);
+        ExecutorService executor = appPool;
         CompletionService<Pair<Boolean, List<ResolveInfo>>> queryIntentActivitiesCompletionService = new ExecutorCompletionService<>(
                 executor);
         queryIntentActivitiesCompletionService.submit(() -> Pair.create(false, queryIntentActivities(false)));
@@ -320,6 +363,9 @@ public class MainActivity extends FlutterActivity {
                 completed += 1;
             }
         }
+
+        if (tvActivitiesInfo == null) tvActivitiesInfo = new ArrayList<>();
+        if (nonTvActivitiesInfo == null) nonTvActivitiesInfo = new ArrayList<>();
 
         CompletionService<Map<String, Serializable>> completionService = new ExecutorCompletionService<>(executor);
 
@@ -366,8 +412,6 @@ public class MainActivity extends FlutterActivity {
                 appCount -= 1;
             }
         }
-
-        executor.shutdown();
 
         if (!settingsPresent) {
             PackageManager packageManager = getPackageManager();
@@ -513,13 +557,8 @@ public class MainActivity extends FlutterActivity {
                     .putExtra(VpnGateActivity.EXTRA_LAUNCH, true));
         }
         // A locked app asks for the PIN first, so it never flashes up before the lock screen.
-        if (AppLockStore.isLocked(this, packageName) && !AppLockStore.isUnlocked(this, packageName)
-                && AppLockStore.hasPin(this)) {
-            return tryStartActivity(new Intent(this, PinGateActivity.class)
-                    .putExtra(PinActivity.EXTRA_MODE, PinActivity.MODE_GATE)
-                    .putExtra(PinActivity.EXTRA_PACKAGE, packageName)
-                    .putExtra(PinActivity.EXTRA_LAUNCH, true));
-        }
+        Intent gate = AppLockStore.gateIntent(this, packageName);
+        if (gate != null) return tryStartActivity(gate);
         PackageManager packageManager = getPackageManager();
         Intent intent = packageManager.getLeanbackLaunchIntentForPackage(packageName);
 
@@ -867,60 +906,75 @@ public class MainActivity extends FlutterActivity {
             android.util.Log.e("MainActivity", "Error querying Watch Next", e);
         }
 
-        android.util.Log.d("MainActivity", "getWatchNextItems: total retrieved = " + items.size() + ", limit = " + limit);
         return items.subList(0, Math.min(items.size(), limit));
     }
 
+    /**
+     * Watch Next rows are written by any installed app, so their intents must not borrow Tazama's
+     * identity: no URI grants, no selector, no component outside the row's own app, nothing of
+     * Tazama's own. Returns null when the intent can't be made safe.
+     */
+    private Intent sanitizeWatchNextIntent(Intent in, String pkg) {
+        if (in == null || pkg == null || pkg.equals(getPackageName())) return null;
+        in.setSelector(null);
+        in.setClipData(null);
+        in.removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        ComponentName component = in.getComponent();
+        if (component != null && !pkg.equals(component.getPackageName())) return null;
+        Uri data = in.getData();
+        if (data != null && "content".equals(data.getScheme()) && data.getAuthority() != null
+                && data.getAuthority().startsWith(getPackageName())) {
+            return null;
+        }
+        in.setPackage(pkg);
+        return in;
+    }
+
     private boolean launchWatchNextItem(String packageName, String contentId, String action) {
-        android.util.Log.d("MainActivity", "launchWatchNextItem: packageName=" + packageName + ", contentId=" + contentId + ", action=" + action);
+
+        if (packageName == null || packageName.equals(getPackageName())) return false;
+        // Locked or VPN-guarded apps go through the normal start so their gate screens come first.
+        if (VpnGuard.blocks(this, packageName) || AppLockStore.gateIntent(this, packageName) != null) {
+            return launchApp(packageName);
+        }
 
         // Try to use the intent action/uri from arguments first
         if (action != null && !action.isEmpty()) {
             try {
                 Intent intent;
                 if (action.startsWith("intent://")) {
-                    android.util.Log.d("MainActivity", "Parsing intent URI: " + action);
                     intent = Intent.parseUri(action, Intent.URI_INTENT_SCHEME);
                 } else if (action.startsWith("content://") || action.startsWith("http://") || action.startsWith("https://")) {
-                    android.util.Log.d("MainActivity", "Creating VIEW intent for URI: " + action);
                     intent = new Intent(Intent.ACTION_VIEW, Uri.parse(action));
                 } else if (action.contains(":")) {
                     try {
-                        android.util.Log.d("MainActivity", "Trying to parse as intent URI: " + action);
                         intent = Intent.parseUri(action, Intent.URI_INTENT_SCHEME);
                     } catch (Exception e) {
-                        android.util.Log.w("MainActivity", "Failed to parse as intent URI, treating as action: " + action);
+                        android.util.Log.w("MainActivity", "Failed to parse as intent URI, treating as action");
                         intent = new Intent(action);
                     }
                 } else {
-                    android.util.Log.d("MainActivity", "Creating intent with action: " + action);
                     intent = new Intent(action);
                 }
 
-                if (packageName != null) {
-                    intent.setPackage(packageName);
-                    android.util.Log.d("MainActivity", "Set package to: " + packageName);
+                intent = sanitizeWatchNextIntent(intent, packageName);
+                if (intent != null) {
+                    if (contentId != null) {
+                        intent.putExtra("contentId", contentId);
+                    }
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (tryStartActivity(intent)) return true;
+                } else {
+                    android.util.Log.w("MainActivity", "Unsafe Watch Next intent, starting the app instead");
                 }
-                if (contentId != null) {
-                    intent.putExtra("contentId", contentId);
-                    android.util.Log.d("MainActivity", "Added contentId extra: " + contentId);
-                }
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                android.util.Log.d("MainActivity", "Starting activity with intent: " + intent.toUri(0));
-                return tryStartActivity(intent);
             } catch (Exception e) {
-                android.util.Log.e("MainActivity", "Failed to launch with action/uri: " + action, e);
+                android.util.Log.e("MainActivity", "Failed to launch Watch Next action/uri", e);
             }
         }
 
         // Fallback to package name
-        if (packageName == null) {
-            android.util.Log.w("MainActivity", "No package name or action available, cannot launch");
-            return false;
-        }
-
         try {
-            android.util.Log.d("MainActivity", "Falling back to package launch: " + packageName);
             PackageManager pm = getPackageManager();
             Intent intent = pm.getLeanbackLaunchIntentForPackage(packageName);
             if (intent == null) {
@@ -947,10 +1001,12 @@ public class MainActivity extends FlutterActivity {
      * Load image bytes from a content:// URI
      */
     private byte[] loadContentUriImage(String contentUri) {
-        android.util.Log.d("MainActivity", "Loading content URI image: " + contentUri);
         try {
             android.net.Uri uri = android.net.Uri.parse(contentUri);
-            android.util.Log.d("MainActivity", "Parsed URI: " + uri);
+            if ("file".equalsIgnoreCase(uri.getScheme())) {
+                android.util.Log.w("MainActivity", "Refusing file:// URI");
+                return new byte[0];
+            }
 
             try (java.io.InputStream inputStream = getContentResolver().openInputStream(uri)) {
                 if (inputStream != null) {
@@ -958,21 +1014,23 @@ public class MainActivity extends FlutterActivity {
                     byte[] buffer = new byte[8192];  // Increased buffer size
                     int length;
                     while ((length = inputStream.read(buffer)) != -1) {
+                        if (byteArrayOutputStream.size() + length > MAX_CONTENT_IMAGE_BYTES) {
+                            android.util.Log.w("MainActivity", "Content URI image over size cap");
+                            return new byte[0];
+                        }
                         byteArrayOutputStream.write(buffer, 0, length);
                     }
                     byte[] result = byteArrayOutputStream.toByteArray();
-                    android.util.Log.d("MainActivity", "Loaded " + result.length + " bytes from content URI");
                     return result;
                 } else {
-                    android.util.Log.w("MainActivity", "openInputStream returned null for: " + contentUri);
+                    android.util.Log.w("MainActivity", "openInputStream returned null for content URI");
                 }
             }
         } catch (SecurityException e) {
             android.util.Log.w("MainActivity", "SecurityException loading content URI: " + e.getMessage());
         } catch (Exception e) {
-            android.util.Log.e("MainActivity", "Error loading content URI image: " + contentUri, e);
+            android.util.Log.e("MainActivity", "Error loading content URI image", e);
         }
-        android.util.Log.w("MainActivity", "Returning empty byte array for: " + contentUri);
         return new byte[0];
     }
 

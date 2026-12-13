@@ -4,6 +4,7 @@ import 'package:flauncher/widgets/rounded_switch_list_tile.dart';
 import 'package:flauncher/widgets/settings/focusable_settings_tile.dart';
 import 'package:flauncher/widgets/settings/settings_theme.dart';
 import 'package:flauncher/widgets/tv_text_prompt.dart';
+import 'package:flauncher/media_panel/stream_view.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -97,7 +98,7 @@ class MediaPanelSettingsPage extends StatelessWidget {
         if (url == null || url.trim().isEmpty || !context.mounted) return;
         final name = await askTvText(context, title: 'Camera name', initial: 'Camera');
         if (name == null) return;
-        await panel.addCamera(name, url);
+        if (await panel.addCamera(name, url) == null && context.mounted) await showBadStreamUrl(context);
     }
   }
 
@@ -139,7 +140,9 @@ class MediaPanelSettingsPage extends StatelessWidget {
             initial: panel.streamUrlOf(card.id) ?? '',
             kind: TvTextKind.url,
             help: _streamHelp);
-        if (value != null) await panel.setStreamUrl(card.id, value);
+        if (value != null && !await panel.setStreamUrl(card.id, value) && context.mounted) {
+          await showBadStreamUrl(context);
+        }
     }
   }
 

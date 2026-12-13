@@ -18,7 +18,7 @@ It is based on [Arc Launcher](https://github.com/meddouribadis/arclauncher) and 
 
 ## Install
 
-Every push to `dev` publishes a pre-release and every push to `main` a release on [GitHub Releases](https://github.com/Jryolsn/tazama/releases). The easiest way to stay updated on a TV is [Obtainium](https://github.com/ImranR98/Obtainium) pointed at this repository.
+Every push to `dev` publishes a pre-release and every push to `main` a release on [GitHub Releases](https://github.com/Jryolsn/tazama/releases). The easiest way to stay updated on a TV is [Obtainium](https://github.com/ImranR98/Obtainium) pointed at this repository. The TV app and Tazama Link have separate releases, so each device needs a release-title filter: see [docs/releases.md](docs/releases.md).
 
 Several features need the **Tazama** accessibility service and a few adb grants. `tools/tv/setup-tv.sh` sets up a new TV.
 

@@ -123,6 +123,7 @@ class _TvMediaPickerState extends State<TvMediaPicker>
   }
 
   Future<void> _requestPermissionAndLoad() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _permissionDenied = false;
@@ -130,9 +131,13 @@ class _TvMediaPickerState extends State<TvMediaPicker>
 
     bool granted = await _channel.checkMediaPermissions();
 
+    if (!mounted) return;
+
     if (!granted) {
       await _channel.requestMediaPermissions();
+      if (!mounted) return;
       await Future.delayed(const Duration(milliseconds: 500));
+      if (!mounted) return;
       granted = await _channel.checkMediaPermissions();
     }
 
@@ -150,6 +155,7 @@ class _TvMediaPickerState extends State<TvMediaPicker>
   }
 
   Future<void> _loadMedia() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _permissionDenied = false;
@@ -393,6 +399,12 @@ class _TvMediaPickerState extends State<TvMediaPicker>
   }
 }
 
+/// Pixel width to decode a grid thumbnail at, or null when the tile has no bounded width.
+int? _decodeWidth(BuildContext context, BoxConstraints constraints) {
+  if (!constraints.hasBoundedWidth || constraints.maxWidth <= 0) return null;
+  return (constraints.maxWidth * MediaQuery.devicePixelRatioOf(context)).ceil();
+}
+
 class _MediaItem {
   final int id;
   final String name;
@@ -444,13 +456,17 @@ class _MediaTile extends StatelessWidget {
         children: [
           Expanded(
             child: isImage
-                ? Image.file(
-                    File(item.path),
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                    errorBuilder: (_, __, ___) => const ColoredBox(
-                      color: Colors.black26,
-                      child: Icon(Icons.broken_image, color: Colors.white38),
+                ? LayoutBuilder(
+                    // Decode at tile size: full-size photos would fill the TV's memory.
+                    builder: (context, constraints) => Image.file(
+                      File(item.path),
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      cacheWidth: _decodeWidth(context, constraints),
+                      errorBuilder: (_, __, ___) => const ColoredBox(
+                        color: Colors.black26,
+                        child: Icon(Icons.broken_image, color: Colors.white38),
+                      ),
                     ),
                   )
                 : _VideoThumbnail(
@@ -510,7 +526,10 @@ class _VideoThumbnailState extends State<_VideoThumbnail> {
           alignment: Alignment.center,
           children: [
             if (bytes != null)
-              Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true)
+              LayoutBuilder(
+                builder: (context, constraints) => Image.memory(bytes,
+                    fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: _decodeWidth(context, constraints)),
+              )
             else
               const ColoredBox(color: Colors.black26),
             if (snapshot.connectionState == ConnectionState.waiting)

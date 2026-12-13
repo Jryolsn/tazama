@@ -12,6 +12,7 @@ class UpdateResult {
   final String? releaseNotes;
   final String? apkUrl;
   final String? apkName;
+  final int? apkSize;
 
   const UpdateResult({
     required this.updateAvailable,
@@ -20,6 +21,7 @@ class UpdateResult {
     this.releaseNotes,
     this.apkUrl,
     this.apkName,
+    this.apkSize,
   });
 }
 
@@ -30,8 +32,8 @@ class DownloadedApk {
   const DownloadedApk({required this.path, required this.version});
 }
 
-/// ABI-split APKs are named like `arclauncher-1.0.5-arm64-v8a.apk`.
-/// Universal builds omit the ABI suffix (`arclauncher-1.0.5.apk`).
+/// ABI-split APKs are named like `tazama-tv-1.3.5-armeabi-v7a.apk`.
+/// Universal builds omit the ABI suffix (`tazama-tv-1.3.5.apk`).
 bool isAbiSplitApk(String name) {
   return RegExp(
     r"-(arm64-v8a|armeabi-v7a|armeabi|x86_64|x86)\.apk$",
@@ -39,10 +41,14 @@ bool isAbiSplitApk(String name) {
   ).hasMatch(name);
 }
 
-/// Prefers a universal APK asset; falls back to the first APK if none match.
-({String name, String url})? pickReleaseApk(List<dynamic> assets) {
-  String? fallbackName;
-  String? fallbackUrl;
+/// The TV app's assets: `tazama-tv-<version>[-<abi>].apk`, or the older `tazama-<version>[-<abi>].apk`.
+/// Tazama Link (`tazama-link-*`, `tazama-camera-*`) never matches.
+final _tvApkName = RegExp(r"^tazama-(tv-)?\d[^/\\]*\.apk$", caseSensitive: false);
+
+/// Picks the TV app APK for [abi]: a universal APK if there is one, otherwise the split for [abi].
+/// Returns null rather than guessing, so the phone app or a wrong-ABI build is never offered.
+({String name, String url, int? size})? pickReleaseApk(List<dynamic> assets, {String abi = "armeabi-v7a"}) {
+  ({String name, String url, int? size})? split;
 
   for (final asset in assets) {
     if (asset is! Map) {
@@ -51,26 +57,20 @@ bool isAbiSplitApk(String name) {
 
     final name = asset["name"];
     final downloadUrl = asset["browser_download_url"];
-    if (name is! String || downloadUrl is! String) {
-      continue;
-    }
-    if (!name.toLowerCase().endsWith(".apk")) {
-      continue;
-    }
-
-    if (isAbiSplitApk(name)) {
-      fallbackName ??= name;
-      fallbackUrl ??= downloadUrl;
+    final size = asset["size"];
+    if (name is! String || downloadUrl is! String || !_tvApkName.hasMatch(name)) {
       continue;
     }
 
-    return (name: name, url: downloadUrl);
+    final candidate = (name: name, url: downloadUrl, size: size is int ? size : null);
+    if (!isAbiSplitApk(name)) {
+      return candidate;
+    }
+    if (name.toLowerCase().endsWith("-${abi.toLowerCase()}.apk")) {
+      split ??= candidate;
+    }
   }
-
-  if (fallbackName != null && fallbackUrl != null) {
-    return (name: fallbackName, url: fallbackUrl);
-  }
-  return null;
+  return split;
 }
 
 /// Cleans and sanitizes release notes from a GitHub release body:
@@ -119,6 +119,15 @@ String? cleanReleaseNotes(String? notes) {
   return text.isEmpty ? null : text;
 }
 
+/// The server-provided asset name, reduced to a plain `.apk` file name.
+String safeApkFileName(String? apkName, String version) {
+  final base = (apkName ?? "").split(RegExp(r"[/\\]")).last;
+  if (RegExp(r"^[A-Za-z0-9._-]+\.apk$").hasMatch(base) && !base.startsWith(".")) {
+    return base;
+  }
+  return "tazama-${version.replaceAll(RegExp(r"[^A-Za-z0-9._-]"), "_")}.apk";
+}
+
 class UpdateService {
   static const String _owner = "Jryolsn";
   static const String _repo = "tazama";
@@ -142,8 +151,11 @@ class UpdateService {
       releaseNotes: cleanReleaseNotes(release.body),
       apkUrl: release.apkDownloadUrl,
       apkName: release.apkName,
+      apkSize: release.apkSize,
     );
   }
+
+  static const _userAgent = "Tazama-Updater";
 
   Future<DownloadedApk> downloadApk(UpdateResult update) async {
     if (!update.updateAvailable || update.apkUrl == null) {
@@ -151,12 +163,13 @@ class UpdateService {
     }
 
     final uri = Uri.parse(update.apkUrl!);
-    final httpClient = HttpClient();
+    final httpClient = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    File? partFile;
     try {
-      final request = await httpClient.getUrl(uri);
+      final request = await httpClient.getUrl(uri).timeout(const Duration(seconds: 15));
       request.headers.set(HttpHeaders.acceptHeader, "application/octet-stream");
-      request.headers.set(HttpHeaders.userAgentHeader, "ArcLauncher-Updater");
-      final response = await request.close();
+      request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+      final response = await request.close().timeout(const Duration(seconds: 30));
 
       if (response.statusCode != HttpStatus.ok) {
         throw HttpException(
@@ -167,17 +180,30 @@ class UpdateService {
 
       final directory = await getApplicationSupportDirectory();
       final updatesDirectory = Directory("${directory.path}/updates");
-      if (!await updatesDirectory.exists()) {
-        await updatesDirectory.create(recursive: true);
+      if (await updatesDirectory.exists()) {
+        // Keep at most one APK around: storage on the TVs is small.
+        await updatesDirectory.delete(recursive: true);
       }
+      await updatesDirectory.create(recursive: true);
 
-      final fileName =
-          update.apkName ?? "tazama-${update.latestVersion}.apk";
-      final file = File("${updatesDirectory.path}/$fileName");
-      await response.pipe(file.openWrite());
+      final file = File("${updatesDirectory.path}/${safeApkFileName(update.apkName, update.latestVersion)}");
+      partFile = File("${file.path}.part");
+      // Fails if the connection stalls for 30 s mid-download.
+      await response.timeout(const Duration(seconds: 30)).pipe(partFile.openWrite());
+
+      final expected = update.apkSize ?? (response.contentLength >= 0 ? response.contentLength : null);
+      final actual = await partFile.length();
+      if (expected != null && actual != expected) {
+        throw HttpException("APK download incomplete ($actual of $expected bytes)", uri: uri);
+      }
+      await partFile.rename(file.path);
+      partFile = null;
       return DownloadedApk(path: file.path, version: update.latestVersion);
     } finally {
-      httpClient.close();
+      if (partFile != null && await partFile.exists()) {
+        await partFile.delete();
+      }
+      httpClient.close(force: true);
     }
   }
 
@@ -192,15 +218,15 @@ class UpdateService {
   Future<_GitHubRelease> _fetchLatestStableRelease() async {
     final uri =
         Uri.parse("https://api.github.com/repos/$_owner/$_repo/releases");
-    final httpClient = HttpClient();
+    final httpClient = HttpClient()..connectionTimeout = const Duration(seconds: 15);
 
     try {
-      final request = await httpClient.getUrl(uri);
+      final request = await httpClient.getUrl(uri).timeout(const Duration(seconds: 15));
       request.headers
           .set(HttpHeaders.acceptHeader, "application/vnd.github+json");
-      request.headers.set(HttpHeaders.userAgentHeader, "ArcLauncher-Updater");
+      request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
 
-      final response = await request.close();
+      final response = await request.close().timeout(const Duration(seconds: 30));
       if (response.statusCode != HttpStatus.ok) {
         throw HttpException(
           "GitHub release check failed with status ${response.statusCode}",
@@ -208,7 +234,7 @@ class UpdateService {
         );
       }
 
-      final body = await utf8.decodeStream(response);
+      final body = await utf8.decodeStream(response.timeout(const Duration(seconds: 30)));
       final parsed = jsonDecode(body);
       if (parsed is! List) {
         throw const FormatException("Unexpected releases response format.");
@@ -242,6 +268,7 @@ class UpdateService {
           body: releaseBody,
           apkName: apk.name,
           apkDownloadUrl: apk.url,
+          apkSize: apk.size,
         );
       }
 
@@ -289,11 +316,13 @@ class _GitHubRelease {
   final String? body;
   final String apkName;
   final String apkDownloadUrl;
+  final int? apkSize;
 
   const _GitHubRelease({
     required this.tagName,
     required this.body,
     required this.apkName,
     required this.apkDownloadUrl,
+    this.apkSize,
   });
 }

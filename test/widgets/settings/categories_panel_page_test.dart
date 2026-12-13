@@ -17,7 +17,6 @@
  */
 
 import 'package:flauncher/l10n/app_localizations.dart';
-import 'package:flauncher/models/category.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/widgets/settings/launcher_section_panel_page.dart';
 import 'package:flauncher/widgets/settings/launcher_sections_panel_page.dart';

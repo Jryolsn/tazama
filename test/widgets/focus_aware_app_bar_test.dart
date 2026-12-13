@@ -1,5 +1,6 @@
 import 'package:flauncher/providers/launcher_state.dart';
 import 'package:flauncher/providers/settings_service.dart';
+import 'package:flauncher/providers/vpn_guard_service.dart';
 import 'package:flauncher/widgets/focus_aware_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,10 @@ void main() {
     late GlobalKey<FocusAwareAppBarState> appBarKey;
 
     setUp(() {
+      // TV canvas: 960x540 dp at density 2.
+      final view = TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher.views.first;
+      view.physicalSize = const Size(1920, 1080);
+      view.devicePixelRatio = 2;
       settingsService = MockSettingsService();
       launcherState = LauncherState();
       appBarKey = GlobalKey<FocusAwareAppBarState>();
@@ -34,6 +39,7 @@ void main() {
         providers: [
           ChangeNotifierProvider<SettingsService>.value(value: settingsService),
           ChangeNotifierProvider<LauncherState>.value(value: launcherState),
+          ChangeNotifierProvider<VpnGuardService>(create: (_) => VpnGuardService()),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -53,51 +59,6 @@ void main() {
         find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedContainer)),
       );
       final opacity = tester.widget<AnimatedOpacity>(
-        find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedOpacity)),
-      );
-      expect(container.constraints?.maxHeight, kToolbarHeight);
-      expect(opacity.opacity, 1.0);
-    });
-
-    testWidgets('hides status bar when in grid if hideStatusBarInGrid is true', (tester) async {
-      when(settingsService.hideStatusBarInGrid).thenReturn(true);
-
-      await tester.pumpWidget(createTestWidget());
-      await tester.pumpAndSettle();
-
-      // Initially on home/dock (appGridFocused is false), status bar is visible
-      AnimatedContainer container = tester.widget<AnimatedContainer>(
-        find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedContainer)),
-      );
-      AnimatedOpacity opacity = tester.widget<AnimatedOpacity>(
-        find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedOpacity)),
-      );
-      expect(container.constraints?.maxHeight, kToolbarHeight);
-      expect(opacity.opacity, 1.0);
-
-      // User navigates down into the grid
-      launcherState.setAppGridFocused(true);
-      await tester.pumpAndSettle();
-
-      // Status bar should be hidden
-      container = tester.widget<AnimatedContainer>(
-        find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedContainer)),
-      );
-      opacity = tester.widget<AnimatedOpacity>(
-        find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedOpacity)),
-      );
-      expect(container.constraints?.maxHeight, 0.0);
-      expect(opacity.opacity, 0.0);
-
-      // User navigates back up to dock
-      launcherState.setAppGridFocused(false);
-      await tester.pumpAndSettle();
-
-      // Status bar should be visible again
-      container = tester.widget<AnimatedContainer>(
-        find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedContainer)),
-      );
-      opacity = tester.widget<AnimatedOpacity>(
         find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedOpacity)),
       );
       expect(container.constraints?.maxHeight, kToolbarHeight);
@@ -154,8 +115,8 @@ void main() {
       expect(ignorePointer.ignoring, isFalse);
     });
 
-    testWidgets('focusing settings resets appGridFocused and reveals status bar', (tester) async {
-      when(settingsService.hideStatusBarInGrid).thenReturn(true);
+    // hideStatusBarInGrid is no longer read by the app bar (one home layout since #24).
+    testWidgets('focusing settings resets appGridFocused', (tester) async {
 
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
@@ -164,16 +125,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(launcherState.appGridFocused, isTrue);
-      AnimatedContainer container = tester.widget<AnimatedContainer>(
-        find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedContainer)),
-      );
-      expect(container.constraints?.maxHeight, 0.0);
 
       appBarKey.currentState?.focusSettings();
       await tester.pumpAndSettle();
 
       expect(launcherState.appGridFocused, isFalse);
-      container = tester.widget<AnimatedContainer>(
+      final container = tester.widget<AnimatedContainer>(
         find.descendant(of: find.byType(FocusAwareAppBar), matching: find.byType(AnimatedContainer)),
       );
       expect(container.constraints?.maxHeight, kToolbarHeight);

@@ -7,8 +7,9 @@ import 'package:flauncher/home_assistant/home_assistant_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flauncher/channels.dart';
 
-const _channel = MethodChannel('me.efesser.flauncher/method');
+const _channel = MethodChannel(mainMethodChannelName);
 
 /// Settings for notices shown in a corner of the TV when a Home Assistant sensor fires.
 class HaNoticeSettings extends ChangeNotifier {
@@ -143,6 +144,7 @@ class HaNoticeListener {
   HaNoticeListener(this.ha, this.settings, this.prefs);
 
   final _lastShown = <String, DateTime>{};
+  DateTime? _lastNotify;
   bool _running = false;
 
   void start() {
@@ -151,20 +153,44 @@ class HaNoticeListener {
     _loop();
   }
 
+  int get _configRev => prefs.getInt(HomeAssistantService.configRevKey) ?? 0;
+
   Future<void> _loop() async {
     var backoff = 10;
+    await prefs.reload();
+    var rev = _configRev;
+    await ha.refreshConfig();
+    // Connection that was refused, not to be tried again until the address or token changes.
+    var rejected = false;
     while (_running) {
       await settings.reload();
-      await ha.refreshConfig();
-      if (!settings.enabled || !ha.isConfigured || (settings.sensors.isEmpty && !settings.listenForEvents)) {
+      // Secure storage is only read again when the main engine changed the connection.
+      await prefs.reload();
+      if (_configRev != rev) {
+        rev = _configRev;
+        rejected = false;
+        await ha.refreshConfig();
+      }
+      if (!settings.enabled || !ha.isConfigured || (settings.sensors.isEmpty && !settings.listenForEvents) ||
+          rejected) {
         await Future.delayed(const Duration(seconds: 20));
         continue;
       }
       final started = DateTime.now();
+      var outcome = HaSessionOutcome.dropped;
       try {
-        await _session();
-      } catch (_) {
-        // reconnect below
+        outcome = await session();
+      } catch (e) {
+        debugPrint('Home Assistant notices: $e');
+      }
+      if (outcome == HaSessionOutcome.authInvalid) {
+        debugPrint('Home Assistant notices: token rejected, waiting for a new one');
+        rejected = true;
+        continue;
+      }
+      if (outcome == HaSessionOutcome.configChanged) {
+        backoff = 10;
+        continue;
       }
       // A session that lasted a while was healthy: start the backoff over.
       backoff = DateTime.now().difference(started).inMinutes >= 2 ? 10 : (backoff * 2).clamp(10, 120);
@@ -172,22 +198,33 @@ class HaNoticeListener {
     }
   }
 
-  Future<void> _session() async {
+  /// One websocket connection, until it drops, the token is refused or the settings change.
+  @visibleForTesting
+  Future<HaSessionOutcome> session({Duration authTimeout = const Duration(seconds: 10)}) async {
     final signature = settings.signature;
+    final rev = _configRev;
     final wsUrl = ha.url!.replaceFirst(RegExp('^http'), 'ws');
     final socket = await WebSocket.connect('$wsUrl/api/websocket').timeout(const Duration(seconds: 10));
     socket.pingInterval = const Duration(seconds: 30);
-    final done = Completer<void>();
+    final done = Completer<HaSessionOutcome>();
     final names = <String, String>{}; // entity id -> text, filled lazily
+    final subscriptions = <int>{};
     var nextId = 1;
+
+    void finish(HaSessionOutcome outcome) {
+      if (!done.isCompleted) done.complete(outcome);
+    }
 
     void send(Map<String, dynamic> message) => socket.add(jsonEncode(message));
 
-    // Settings changed (or HA connection edited): leave, and the loop reconnects.
+    // A server that takes the socket but never finishes the handshake.
+    final authTimer = Timer(authTimeout, () => finish(HaSessionOutcome.dropped));
+
+    // Settings or the HA connection changed: leave, and the loop reconnects.
     final watcher = Timer.periodic(const Duration(seconds: 20), (_) async {
       await settings.reload();
-      await ha.refreshConfig();
-      if (settings.signature != signature && !done.isCompleted) done.complete();
+      await prefs.reload();
+      if (settings.signature != signature || _configRev != rev) finish(HaSessionOutcome.configChanged);
     });
 
     socket.listen(
@@ -197,34 +234,45 @@ class HaNoticeListener {
           case 'auth_required':
             send({'type': 'auth', 'access_token': ha.token});
           case 'auth_ok':
+            authTimer.cancel();
             if (settings.sensors.isNotEmpty) {
+              subscriptions.add(nextId);
               send({
                 'id': nextId++,
                 'type': 'subscribe_trigger',
-                'trigger': {'platform': 'state', 'entity_id': settings.sensors, 'to': 'on'},
+                'trigger': {
+                  'platform': 'state',
+                  'entity_id': settings.sensors,
+                  'not_from': ['unavailable', 'unknown'],
+                  'to': 'on',
+                },
               });
             }
             if (settings.listenForEvents) {
+              subscriptions.add(nextId);
               send({'id': nextId++, 'type': 'subscribe_events', 'event_type': 'tazama_notify'});
             }
           case 'auth_invalid':
-            if (!done.isCompleted) done.complete();
+            finish(HaSessionOutcome.authInvalid);
+          case 'result':
+            if (subscriptions.contains(message['id']) && message['success'] != true) {
+              debugPrint('Home Assistant notices: subscription failed: ${(message['error'] as Map?)?['message']}');
+              finish(HaSessionOutcome.dropped);
+            }
           case 'event':
             _onEvent(message['event'] as Map<String, dynamic>? ?? const {}, names);
         }
       },
-      onDone: () {
-        if (!done.isCompleted) done.complete();
-      },
-      onError: (_) {
-        if (!done.isCompleted) done.complete();
-      },
+      onDone: () => finish(HaSessionOutcome.dropped),
+      onError: (_) => finish(HaSessionOutcome.dropped),
       cancelOnError: true,
     );
 
-    await done.future;
+    final outcome = await done.future;
+    authTimer.cancel();
     watcher.cancel();
     await socket.close();
+    return outcome;
   }
 
   void _onEvent(Map<String, dynamic> event, Map<String, String> names) {
@@ -233,19 +281,23 @@ class HaNoticeListener {
       final data = (event['data'] as Map?)?.cast<String, dynamic>() ?? const {};
       final message = data['message']?.toString() ?? '';
       if (message.isEmpty) return;
+      // A burst of events would only flicker, each replacing the last.
+      final now = DateTime.now();
+      if (_lastNotify != null && now.difference(_lastNotify!) < const Duration(seconds: 1)) return;
+      _lastNotify = now;
       final title = data['title']?.toString();
       final hasTitle = title != null && title.isNotEmpty;
       showTvNotice(hasTitle ? title : message,
           message: hasTitle ? message : null,
           icon: HaNoticeSettings.iconNamed(data['icon']?.toString() ?? title),
-          seconds: (data['seconds'] as num?)?.toInt() ?? settings.seconds,
+          seconds: noticeSeconds(data['seconds'], settings.seconds),
           corner: settings.corner);
       return;
     }
     // Sensor trigger.
     final trigger = ((event['variables'] as Map?)?['trigger'] as Map?)?.cast<String, dynamic>();
-    final to = (trigger?['to_state'] as Map?)?.cast<String, dynamic>();
-    if (trigger == null || to == null) return;
+    if (!isRealSensorTrigger(trigger)) return;
+    final to = (trigger!['to_state'] as Map).cast<String, dynamic>();
     final entityId = trigger['entity_id']?.toString() ?? to['entity_id']?.toString() ?? '';
     final now = DateTime.now();
     final last = _lastShown[entityId];
@@ -255,6 +307,24 @@ class HaNoticeListener {
     showTvNotice(ha.nameOf(entity),
         message: _stateText(entity), icon: HaNoticeSettings.iconFor(entity), seconds: settings.seconds, corner: settings.corner);
   }
+}
+
+enum HaSessionOutcome { dropped, authInvalid, configChanged }
+
+/// True for a sensor that really turned on, not one coming back from `unavailable`/`unknown`
+/// (HA restart, integration reload) or appearing without a previous state.
+@visibleForTesting
+bool isRealSensorTrigger(Map<String, dynamic>? trigger) {
+  if (trigger == null || trigger['to_state'] is! Map) return false;
+  final from = (trigger['from_state'] as Map?)?['state']?.toString();
+  return from != null && from != 'unavailable' && from != 'unknown';
+}
+
+/// How long an automation's notice stays: its own `seconds`, kept within 2-120.
+@visibleForTesting
+int noticeSeconds(Object? requested, int fallback) {
+  final value = requested is num ? requested.toInt() : int.tryParse('${requested ?? ''}');
+  return (value ?? fallback).clamp(2, 120);
 }
 
 /// Short state line for a sensor that just turned on.

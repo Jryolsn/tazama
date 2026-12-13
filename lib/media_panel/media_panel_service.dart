@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flauncher/media_panel/stream_url.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum MediaCardType { camera, homeAssistant }
@@ -104,15 +105,16 @@ class MediaPanelService extends ChangeNotifier {
 
   Future<void> _saveStreams() => _secure.write(key: _streamsKey, value: jsonEncode(_streams));
 
-  static String normalizeStreamUrl(String value) {
-    final trimmed = value.trim();
-    return trimmed.contains('://') ? trimmed : 'rtsp://$trimmed';
-  }
+  /// The cleaned address, or null when it can't be used (see [cleanStreamUrl]).
+  static String? normalizeStreamUrl(String value) => cleanStreamUrl(value);
 
-  Future<MediaCard> addCamera(String name, String url) async {
+  /// Null when [url] is not a usable stream address.
+  Future<MediaCard?> addCamera(String name, String url) async {
+    final clean = normalizeStreamUrl(url);
+    if (clean == null) return null;
     final card = MediaCard(id: _newId(), type: MediaCardType.camera, name: name.trim().isEmpty ? 'Camera' : name.trim());
     _cards = [..._cards, card];
-    _streams = {..._streams, card.id: normalizeStreamUrl(url)};
+    _streams = {..._streams, card.id: clean};
     await _saveStreams();
     await _saveCards();
     notifyListeners();
@@ -133,11 +135,15 @@ class MediaPanelService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setStreamUrl(String id, String url) async {
-    if (url.trim().isEmpty) return;
-    _streams = {..._streams, id: normalizeStreamUrl(url)};
+  /// False when [url] is not a usable stream address; an empty one is ignored.
+  Future<bool> setStreamUrl(String id, String url) async {
+    if (url.trim().isEmpty) return true;
+    final clean = normalizeStreamUrl(url);
+    if (clean == null) return false;
+    _streams = {..._streams, id: clean};
     await _saveStreams();
     notifyListeners();
+    return true;
   }
 
   Future<void> move(String id, int delta) async {

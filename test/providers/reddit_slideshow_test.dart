@@ -14,6 +14,43 @@ void main() {
   tearDown(() async => dir.delete(recursive: true));
 
   group("RedditWallpaper.fromJson", () {
+    Map<String, dynamic> bigPost({List<Map<String, dynamic>>? resolutions, int sourceWidth = 5000}) => {
+          'id': 'big1',
+          'title': 'Huge',
+          'author': 'a',
+          'subreddit': 'wallpaper',
+          'url_overridden_by_dest': 'https://i.redd.it/huge.jpg',
+          'permalink': '/r/wallpaper/comments/big1',
+          'preview': {
+            'images': [
+              {
+                'source': {'url': 'https://preview.redd.it/huge.jpg?s=src', 'width': sourceWidth, 'height': sourceWidth ~/ 2},
+                'resolutions': resolutions ??
+                    [
+                      {'url': 'https://preview.redd.it/huge.jpg?width=640&amp;s=a', 'width': 640, 'height': 360},
+                      {'url': 'https://preview.redd.it/huge.jpg?width=1080&amp;s=b', 'width': 1080, 'height': 607},
+                    ],
+              },
+            ],
+          },
+        };
+
+    test("prefers the largest scaled preview over a huge original", () {
+      final post = RedditWallpaper.fromJson(bigPost())!;
+      expect(post.imageUrl, 'https://preview.redd.it/huge.jpg?width=1080&s=b');
+      expect(post.width, 1080);
+    });
+
+    test("uses the preview source when it is not larger than 2560 px", () {
+      final post = RedditWallpaper.fromJson(bigPost(sourceWidth: 2560))!;
+      expect(post.imageUrl, 'https://preview.redd.it/huge.jpg?s=src');
+    });
+
+    test("falls back to the direct url when no preview fits", () {
+      final post = RedditWallpaper.fromJson(bigPost(resolutions: []))!;
+      expect(post.imageUrl, 'https://i.redd.it/huge.jpg');
+    });
+
     test("parses valid direct image post", () {
       final post = RedditWallpaper.fromJson({
         'id': 'abc123',

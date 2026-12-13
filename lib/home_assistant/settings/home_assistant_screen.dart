@@ -7,6 +7,7 @@ import 'package:flauncher/widgets/rounded_switch_list_tile.dart';
 import 'package:flauncher/widgets/settings/focusable_settings_tile.dart';
 import 'package:flauncher/widgets/settings/settings_theme.dart';
 import 'package:flauncher/widgets/tv_text_prompt.dart';
+import 'package:flauncher/media_panel/stream_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -81,7 +82,12 @@ class _HomeAssistantScreenState extends State<HomeAssistantScreen> {
     final ha = context.read<HomeAssistantService>();
     if (ha.state != HaConnectionState.connected) return;
     setState(() => _loading = true);
-    final results = await Future.wait([ha.fetchStates(), ha.fetchRegistry()]);
+    List<Object?> results = const [null, null];
+    try {
+      results = await Future.wait([ha.fetchStates(), ha.fetchRegistry()]);
+    } catch (e) {
+      debugPrint('Home Assistant data could not be loaded: $e');
+    }
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -240,7 +246,8 @@ class _StatusLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (IconData icon, Color color, String text) = switch (ha.state) {
-      HaConnectionState.notConfigured => (Icons.link_off_rounded, Colors.white54, 'Not connected'),
+      HaConnectionState.notConfigured => (
+          Icons.link_off_rounded, ha.error == null ? Colors.white54 : Colors.orangeAccent, ha.error ?? 'Not connected'),
       HaConnectionState.checking => (Icons.sync_rounded, Colors.white70, 'Connecting...'),
       HaConnectionState.connected => (
           Icons.check_circle_rounded,
@@ -417,7 +424,9 @@ class _CamerasSection extends StatelessWidget {
                 initial: ha.rtspUrlOf(camera.entityId) ?? '',
                 kind: TvTextKind.url,
                 help: 'e.g. rtsp://user:password@192.168.1.20:554/stream2. Leave empty to go through Home Assistant.');
-            if (value != null) await ha.setRtspUrl(camera.entityId, value);
+            if (value != null && !await ha.setRtspUrl(camera.entityId, value) && context.mounted) {
+              await showBadStreamUrl(context);
+            }
           },
         ),
       if (cameras.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text('No cameras in Home Assistant.', style: small)),

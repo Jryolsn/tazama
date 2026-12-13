@@ -205,9 +205,16 @@ final class VpnGuard {
     // (granted once over adb: pm grant <arc> android.permission.DUMP) Arc reads the VPN's UID ranges from
     // the connectivity service instead, and knows for every app.
 
-    private static final long UIDS_MAX_AGE_MS = 3_000;
+    // Refreshed off the main thread when the VPN changes or the cache is older than this.
+    private static final long UIDS_MAX_AGE_MS = 60_000;
+    /** A failed read is not retried sooner than this. */
+    private static final long UIDS_FAIL_RETRY_MS = 10_000;
+    private static final ExecutorService dumpIo = Executors.newSingleThreadExecutor();
+    private static final List<Runnable> rangesListeners = new CopyOnWriteArrayList<>();
     private static volatile List<int[]> vpnUidRanges;
     private static volatile long vpnUidsAt;
+    private static volatile long vpnUidsFailedAt;
+    private static volatile boolean refreshingUids;
     /** The app that runs the VPN, when Arc can read it. */
     private static volatile String vpnOwnerPackage;
 
@@ -215,12 +222,21 @@ final class VpnGuard {
         return context.checkSelfPermission("android.permission.DUMP") == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** True/false when known, null when Arc can't tell (no DUMP permission) or no VPN is up. */
+    /** Called on the main thread after the VPN's app list was read again. */
+    static void addRangesListener(Runnable listener) {
+        rangesListeners.add(listener);
+    }
+
+    static void removeRangesListener(Runnable listener) {
+        rangesListeners.remove(listener);
+    }
+
+    /** True/false when known, null when Arc can't tell (no DUMP permission, no VPN, or not read yet). */
     static Boolean covers(Context context, String packageName) {
         if (packageName == null || !canCheckApps(context) || !isUp(context)) return null;
         List<int[]> ranges = vpnUidRanges(context);
         if (ranges == null) {
-            android.util.Log.w("ArcVpn", "VPN app list not found for " + packageName);
+            android.util.Log.w("ArcVpn", "VPN app list not known yet for " + packageName);
             return null;
         }
         int uid;
@@ -235,22 +251,51 @@ final class VpnGuard {
         return false;
     }
 
-    /** UID ranges of all VPN networks, from "dumpsys connectivity". Null if it couldn't be read. */
-    private static synchronized List<int[]> vpnUidRanges(Context context) {
+    /** Cached UID ranges of all VPN networks; never blocks. Starts a refresh when stale. Null if unknown. */
+    private static List<int[]> vpnUidRanges(Context context) {
         long now = SystemClock.elapsedRealtime();
-        if (vpnUidRanges != null && now - vpnUidsAt < UIDS_MAX_AGE_MS) return vpnUidRanges;
-        // The service may finish writing after dumpService returns, so read again a little later if the
-        // VPN line isn't there yet (seen on the first look after the panel opens).
-        for (int attempt = 0; attempt < 4; attempt++) {
-            if (attempt > 0) SystemClock.sleep(80L * attempt);
-            List<int[]> ranges = readVpnUidRanges(context);
-            if (ranges != null) {
-                vpnUidRanges = ranges;
-                vpnUidsAt = now;
-                return ranges;
+        List<int[]> ranges = vpnUidRanges;
+        boolean stale = ranges == null || now - vpnUidsAt >= UIDS_MAX_AGE_MS;
+        boolean recentlyFailed = vpnUidsFailedAt != 0 && now - vpnUidsFailedAt < UIDS_FAIL_RETRY_MS;
+        if (stale && !recentlyFailed) refreshUidRangesAsync(context);
+        return ranges;
+    }
+
+    /** Reads "dumpsys connectivity" on a background thread and updates the cache. */
+    static void refreshUidRangesAsync(Context context) {
+        if (refreshingUids || !canCheckApps(context)) return;
+        refreshingUids = true;
+        Context app = context.getApplicationContext();
+        dumpIo.execute(() -> {
+            try {
+                // The service may finish writing after dumpService returns, so read again a little later if
+                // the VPN line isn't there yet (seen on the first look after the VPN comes up).
+                List<int[]> ranges = null;
+                for (int attempt = 0; attempt < 4 && ranges == null; attempt++) {
+                    if (attempt > 0) SystemClock.sleep(80L * attempt);
+                    ranges = readVpnUidRanges(app);
+                }
+                long now = SystemClock.elapsedRealtime();
+                if (ranges != null) {
+                    vpnUidRanges = ranges;
+                    vpnUidsAt = now;
+                    vpnUidsFailedAt = 0;
+                    main.post(() -> {
+                        for (Runnable l : rangesListeners) l.run();
+                    });
+                } else {
+                    vpnUidsFailedAt = now;
+                }
+            } finally {
+                refreshingUids = false;
             }
-        }
-        return null;
+        });
+    }
+
+    private static void clearUidRanges() {
+        vpnUidRanges = null;
+        vpnUidsAt = 0;
+        vpnUidsFailedAt = 0;
     }
 
     private static List<int[]> readVpnUidRanges(Context context) {
@@ -315,13 +360,25 @@ final class VpnGuard {
             public void onAvailable(Network network) {
                 boolean wasUp = !vpnNetworks.isEmpty();
                 vpnNetworks.add(network);
+                clearUidRanges();
+                refreshUidRangesAsync(appContext);
                 fetchInfo(true);
                 if (!wasUp) notifyListeners(true);
             }
 
             @Override
+            public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                // Split-tunnel changes show up here as new UID ranges. Throttled: this fires often.
+                if (SystemClock.elapsedRealtime() - vpnUidsAt < 5_000) return;
+                vpnUidsFailedAt = 0;
+                refreshUidRangesAsync(appContext);
+            }
+
+            @Override
             public void onLost(Network network) {
                 vpnNetworks.remove(network);
+                clearUidRanges();
+                if (!vpnNetworks.isEmpty()) refreshUidRangesAsync(appContext);
                 if (vpnNetworks.isEmpty()) {
                     info = new HashMap<>();
                     infoAt = 0;

@@ -25,8 +25,8 @@ Scripts that set up a Chromecast with Google TV the way ours is, over adb from a
    Step 5 asks for the pairing port and code that the TV shows under
    Developer options > Wireless debugging > *Pair device with pairing code*.
 3. Updates: install [Obtainium](https://github.com/ImranR98/Obtainium) on the TV and add
-   `https://github.com/Jryolsn/arclauncher`. The test TV includes pre-releases (every `dev` build);
-   the main TV follows releases only (builds from `main`).
+   `https://github.com/Jryolsn/tazama` with the filters in [docs/releases.md](../../docs/releases.md).
+   The test TV includes pre-releases (every `dev` build); the main TV follows releases only (`main`).
 
 ## Undo
 

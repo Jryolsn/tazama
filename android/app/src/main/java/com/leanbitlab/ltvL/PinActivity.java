@@ -11,7 +11,6 @@ import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -47,10 +46,6 @@ public class PinActivity extends Activity {
     private static final int PATTERN_MAX = 8;
     /** While choosing a pattern, this long without a press ends it. */
     private static final long PATTERN_DONE_MS = 2_000;
-    private static final int MAX_TRIES = 5;
-    private static final long WAIT_MS = 30_000;
-    private static int failedTries;
-    private static long blockedUntil;
 
     private int mode;
     private String packageName;
@@ -81,6 +76,13 @@ public class PinActivity extends Activity {
         }
         setContentView(buildLayout());
         refresh();
+        showBlocked();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 
     @Override
@@ -309,11 +311,7 @@ public class PinActivity extends Activity {
     }
 
     private void press(char c) {
-        long now = SystemClock.elapsedRealtime();
-        if (now < blockedUntil) {
-            messageView.setText("Too many tries. Wait " + ((blockedUntil - now) / 1000 + 1) + " s");
-            return;
-        }
+        if (showBlocked()) return;
         int expected = expectedLength();
         int max = expected > 0 ? expected : PATTERN_MAX;
         if (entered.length() >= max) return;
@@ -339,7 +337,7 @@ public class PinActivity extends Activity {
         if (mode == MODE_SET) {
             submitNew(secret);
         } else if (AppLockStore.checkPin(this, secret)) {
-            failedTries = 0;
+            AppLockStore.clearFailures(this);
             succeed();
             return;
         } else {
@@ -355,7 +353,7 @@ public class PinActivity extends Activity {
                     wrong();
                     return;
                 }
-                failedTries = 0;
+                AppLockStore.clearFailures(this);
                 setStep = 1;
             }
             case 1 -> {
@@ -383,15 +381,28 @@ public class PinActivity extends Activity {
 
     private void wrong() {
         shake();
-        failedTries++;
-        if (failedTries >= MAX_TRIES) {
-            failedTries = 0;
-            blockedUntil = SystemClock.elapsedRealtime() + WAIT_MS;
-            messageView.setText("Too many tries. Wait 30 s");
+        if (AppLockStore.recordFailure(this) > 0) {
+            showBlocked();
         } else {
             messageView.setText(patternInput() ? "Wrong pattern" : "Wrong PIN");
         }
     }
+
+    /** Shows the pause countdown while one is running. Returns true while blocked. */
+    private boolean showBlocked() {
+        handler.removeCallbacks(blockedTick);
+        long left = AppLockStore.blockedForMs(this);
+        if (left <= 0) return false;
+        long s = (left + 999) / 1000;
+        messageView.setText("Too many tries. Wait "
+                + (s >= 60 ? (s / 60) + " min " + (s % 60) + " s" : s + " s"));
+        handler.postDelayed(blockedTick, Math.min(1000, left));
+        return true;
+    }
+
+    private final Runnable blockedTick = () -> {
+        if (!showBlocked()) messageView.setText("");
+    };
 
     private void succeed() {
         handler.removeCallbacks(finishPattern);

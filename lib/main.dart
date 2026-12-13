@@ -77,7 +77,11 @@ Future<void> main() async {
         ChangeNotifierProvider(
             create: (context) {
               final settingsService = Provider.of<SettingsService>(context, listen: false);
-              return WatchNextService(fLauncherChannel, settingsService: settingsService);
+              return WatchNextService(
+                fLauncherChannel,
+                settingsService: settingsService,
+                networkService: Provider.of<NetworkService>(context, listen: false),
+              );
             },
             lazy: false
         ),

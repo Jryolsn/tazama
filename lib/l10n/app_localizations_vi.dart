@@ -90,6 +90,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get loading => 'Đang tải';
 
   @override
+  String get loadingAppsFailed => 'Không thể tải ứng dụng. Đang thử lại...';
+
+  @override
   String get manual => 'Thủ công';
 
   @override

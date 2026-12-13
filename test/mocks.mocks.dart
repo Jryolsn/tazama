@@ -2531,6 +2531,34 @@ class MockWatchNextService extends _i1.Mock implements _i20.WatchNextService {
       ) as _i9.Future<void>);
 
   @override
+  void pause() => super.noSuchMethod(
+        Invocation.method(
+          #pause,
+          [],
+        ),
+        returnValueForMissingStub: null,
+      );
+
+  @override
+  _i9.Future<void> resume() => (super.noSuchMethod(
+        Invocation.method(
+          #resume,
+          [],
+        ),
+        returnValue: _i9.Future<void>.value(),
+        returnValueForMissingStub: _i9.Future<void>.value(),
+      ) as _i9.Future<void>);
+
+  @override
+  void retryFailedPosters() => super.noSuchMethod(
+        Invocation.method(
+          #retryFailedPosters,
+          [],
+        ),
+        returnValueForMissingStub: null,
+      );
+
+  @override
   _i9.Future<void> refreshPermissionAndItems() => (super.noSuchMethod(
         Invocation.method(
           #refreshPermissionAndItems,

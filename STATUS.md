@@ -1,11 +1,26 @@
 # Status
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-12-12_
 
 Project state at a glance. Work in progress is planned in `dev-tickets/` (map: `dev-tickets/INDEX.md`);
 how to work in this repo: `AGENT.md`.
 
 ## Now
+- Releases and CI (2026-12-12, code review BLD-02/03/04/06, CORE-04/07): TV and Tazama Link get separate releases
+  (`v*` / `link-v*`), Link only when `camera-app/` changed. Every device needs Obtainium filters from
+  `docs/releases.md`. A `check` job (analyze + test) gates releases; publish is serialized, re-runnable and never
+  lets an older run become newest. DB migrations v1-v10 are now tested (fixed v1 upgrade crash), the database opens
+  in a background isolate.
+- Signing (2026-12-12): CI adds a private key (GitHub secrets) on top of the public sideload key via a v3 lineage,
+  so devices update in place and then reject the old key. Owner runs `tools/signing/create-release-key.sh` once;
+  rollout steps in `docs/signing.md`. Actions pinned by SHA, only `publish` has write access.
+- CI lint (2026-12-12): PR-title check moved from `pull_request_target` (blocked by GitHub since 2026-12-02,
+  every run was "startup failure") to `pull_request`. New "Lint workflows" job + `tools/ci/lint-workflows.sh` (actionlint).
+- Link protocol v2 (2026-12-12, code review LNK-01/02/05/07): code pairing no longer sends the TV key; it runs ECDH
+  and gives the phone its own key (`pkey.<phoneId>` on the TV), and the TV only tries the code with phones that
+  advertise `pair=1`. Both sides now prove the key (labelled MACs, `TZC2`/`TZW2`), handshakes are pooled with a
+  5 s deadline, and message sizes are capped. v1 is rejected, so the TV app and Tazama Link must be updated together;
+  the first v2 start replaces the old TV key and every phone must pair again (QR or code). Not yet tested on the TV.
 - Web shortcuts (2026-11-28): Settings > Web shortcuts adds a website as an app with its own name (package name
   `tazama.web.<id>`, stored as JSON in `web_shortcuts`, merged into the app sync in `AppsService`, site icon fetched
   to `web_icons/`). Opens in `WebShortcutActivity` (own `:web` process and WebView data dir): D-pad pointer, OK clicks,
@@ -71,7 +86,9 @@ how to work in this repo: `AGENT.md`.
   Hold Back = quick panel (short Back unchanged). Customizable: order, names, side, width,
   hold Home opens dashboard, camera refresh. Not yet tested on a TV.
 - Migration on the test TV, then the main TV.
-- Point Obtainium at Jryolsn/tazama.
+- Point Obtainium at Jryolsn/tazama (filters: `docs/releases.md`).
+- Rewrite flauncher_test for the taskbar home: `test/flauncher_test.dart` is skipped since it drives the old
+  row/grid home.
 
 ## Known
 - Feature details and TV setup: README and `tools/tv/`.

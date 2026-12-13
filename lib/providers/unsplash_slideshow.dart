@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flauncher/providers/slideshow_download.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -98,22 +99,16 @@ class UnsplashSlideshow {
           'content_filter': 'high',
         }),
         headers: headers,
-      );
+      ).timeout(slideshowRequestTimeout);
       if (meta.statusCode != 200) return null;
       final photo = UnsplashPhoto.fromJson(jsonDecode(meta.body) as Map<String, dynamic>);
 
-      final image = await _client.get(Uri.parse(photo.imageUrl));
-      if (image.statusCode != 200 || image.bodyBytes.isEmpty) return null;
-
-      await cacheDir.create(recursive: true);
-      // Write to a temp name first so a half-written file is never displayed.
-      final tmp = File("${cacheDir.path}/${photo.id}.part");
-      await tmp.writeAsBytes(image.bodyBytes, flush: true);
-      final file = await tmp.rename("${cacheDir.path}/${photo.id}.jpg");
+      final file = await downloadSlideshowImage(_client, Uri.parse(photo.imageUrl), File("${cacheDir.path}/${photo.id}.jpg"));
+      if (file == null) return null;
       await pruneCache(cacheDir, keep: slideshowMaxCachedFiles);
 
       // Required by the Unsplash API guidelines when a photo is used.
-      _client.get(Uri.parse(photo.downloadLocation), headers: headers).ignore();
+      _client.get(Uri.parse(photo.downloadLocation), headers: headers).timeout(slideshowRequestTimeout).ignore();
       return (file, photo.author);
     } catch (e) {
       debugPrint("Unsplash slideshow: $e");
@@ -129,10 +124,11 @@ Future<void> pruneCache(Directory dir, {required int keep}) async {
   for (final f in files.where((f) => f.path.endsWith('.part'))) {
     await f.delete();
   }
-  final images = files.where((f) => !f.path.endsWith('.part')).toList()
-    ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
-  for (final f in images.skip(keep)) {
-    await f.delete();
+  final images = [
+    for (final f in files.where((f) => !f.path.endsWith('.part'))) (file: f, modified: await f.lastModified()),
+  ]..sort((a, b) => b.modified.compareTo(a.modified));
+  for (final e in images.skip(keep)) {
+    await e.file.delete();
   }
 }
 

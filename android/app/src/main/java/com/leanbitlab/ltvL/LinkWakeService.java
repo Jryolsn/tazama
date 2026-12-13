@@ -12,7 +12,6 @@ import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.IBinder;
 import android.os.PowerManager;
-import android.util.Base64;
 import android.util.Log;
 
 import java.io.DataInputStream;
@@ -23,24 +22,35 @@ import java.net.Socket;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.HashSet;
-
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Lets a paired phone (Tazama Link) open Phone camera on this TV without anyone touching the TV.
- * Protocol: TV sends "TZW1" + nonce[16]; phone sends phoneId (UTF) and HMAC-SHA256(tvKey, nonce || tvId);
- * TV answers 0 (opening) or 1 (denied).
+ * Protocol (camera-app/PROTOCOL.md, Wake): TV sends "TZW2" + nonce[16]; phone sends phoneId (UTF) and
+ * HMAC(key, "TZW2/wake", nonce, tvId, phoneId); TV answers 0 (opening) or 1 (denied).
  */
 public class LinkWakeService extends Service {
     private static final String TAG = "LinkWake";
     static final int PORT = 47801;
     static final String SERVICE_TYPE = "_tazamatv._tcp";
+    private static final long HANDSHAKE_MS = 5000;
 
-    private ServerSocket server;
-    private NsdManager nsd;
-    private NsdManager.RegistrationListener registration;
+    private volatile ServerSocket server;
+    private NsdManager nsd; // guarded by this
+    private NsdManager.RegistrationListener registration; // guarded by this
     private volatile boolean running;
+    private Thread acceptThread;
+    // Runs in the launcher's process: unauthenticated clients get at most two threads and a short queue.
+    private final ThreadPoolExecutor handshakes = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(4), r -> new Thread(r, "LinkWakeClient"));
+    private final ScheduledExecutorService deadlines =
+            Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "LinkWakeDeadline"));
 
     public static void start(Context context) {
         try {
@@ -68,7 +78,8 @@ public class LinkWakeService extends Service {
             return;
         }
         running = true;
-        new Thread(this::acceptLoop, "LinkWake").start();
+        acceptThread = new Thread(this::acceptLoop, "LinkWake");
+        acceptThread.start();
     }
 
     @Override
@@ -79,14 +90,11 @@ public class LinkWakeService extends Service {
     @Override
     public void onDestroy() {
         running = false;
-        try {
-            if (registration != null) nsd.unregisterService(registration);
-        } catch (Exception ignored) {
-        }
-        try {
-            if (server != null) server.close();
-        } catch (IOException ignored) {
-        }
+        unregister();
+        closeQuietly(server);
+        if (acceptThread != null) acceptThread.interrupt();
+        handshakes.shutdownNow();
+        deadlines.shutdownNow();
         super.onDestroy();
     }
 
@@ -99,23 +107,58 @@ public class LinkWakeService extends Service {
         return getSharedPreferences("phone_camera", MODE_PRIVATE);
     }
 
+    /** Binds, advertises and accepts; after a network error it binds again with a growing delay. */
     private void acceptLoop() {
-        try {
-            server = new ServerSocket();
-            server.setReuseAddress(true);
-            server.bind(new java.net.InetSocketAddress(PORT));
-            while (running && prefs().getString("tv_id", null) == null) Thread.sleep(2000);
-            register();
-            while (running) {
-                Socket s = server.accept();
-                new Thread(() -> handle(s), "LinkWakeClient").start();
+        long backoff = 2000;
+        while (running) {
+            ServerSocket srv = null;
+            try {
+                srv = new ServerSocket();
+                srv.setReuseAddress(true);
+                srv.bind(new java.net.InetSocketAddress(PORT));
+                server = srv;
+                // onDestroy may have run before server was set; it cannot close this socket then.
+                if (!running) return;
+                while (running && prefs().getString("tv_id", null) == null) Thread.sleep(2000);
+                LinkKeys.migrate(prefs());
+                register();
+                while (running) {
+                    Socket s = srv.accept();
+                    backoff = 2000;
+                    try {
+                        handshakes.execute(() -> handle(s));
+                    } catch (RejectedExecutionException e) {
+                        closeQuietly(s);
+                    }
+                }
+            } catch (IOException e) {
+                if (running) Log.w(TAG, "server stopped, retrying in " + backoff + " ms", e);
+            } catch (InterruptedException e) {
+                return;
+            } finally {
+                closeQuietly(srv);
+                unregister();
             }
-        } catch (IOException | InterruptedException e) {
-            if (running) Log.w(TAG, "server stopped", e);
+            try {
+                Thread.sleep(backoff);
+            } catch (InterruptedException e) {
+                return;
+            }
+            backoff = Math.min(backoff * 2, 30_000);
         }
     }
 
-    private void register() {
+    private synchronized void unregister() {
+        if (registration == null) return;
+        try {
+            nsd.unregisterService(registration);
+        } catch (Exception ignored) {
+        }
+        registration = null;
+    }
+
+    private synchronized void register() {
+        if (!running) return;
         String id = prefs().getString("tv_id", null);
         NsdServiceInfo info = new NsdServiceInfo();
         info.setServiceName("TazamaTV-" + id);
@@ -143,26 +186,44 @@ public class LinkWakeService extends Service {
         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration);
     }
 
+    private static void closeQuietly(java.io.Closeable s) {
+        if (s == null) return;
+        try {
+            s.close();
+        } catch (IOException ignored) {
+        }
+    }
+
     private void handle(Socket s) {
+        // A total deadline, since the read timeout alone lets a client trickle one byte at a time.
+        ScheduledFuture<?> deadline;
+        try {
+            deadline = deadlines.schedule(() -> closeQuietly(s), HANDSHAKE_MS, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            closeQuietly(s);
+            return;
+        }
         try (s) {
-            s.setSoTimeout(5000);
+            s.setSoTimeout((int) HANDSHAKE_MS);
             DataOutputStream out = new DataOutputStream(s.getOutputStream());
             DataInputStream in = new DataInputStream(s.getInputStream());
             byte[] nonce = new byte[16];
             new SecureRandom().nextBytes(nonce);
-            out.write(new byte[]{'T', 'Z', 'W', '1'});
+            out.write(LinkCrypto.WAKE_MAGIC);
             out.write(nonce);
             out.flush();
-            String phoneId = in.readUTF();
+            String phoneId = LinkCrypto.readShortUtf(in, LinkCrypto.MAX_ID);
             byte[] mac = new byte[32];
             in.readFully(mac);
 
             SharedPreferences p = prefs();
             String tvId = p.getString("tv_id", null);
-            String key = p.getString("tv_key", null);
-            boolean ok = tvId != null && key != null
-                    && new HashSet<>(p.getStringSet("phones", new HashSet<>())).contains(phoneId)
-                    && MessageDigest.isEqual(mac, mac(Base64.decode(key, Base64.NO_WRAP), nonce, tvId));
+            boolean ok = false;
+            if (tvId != null && new HashSet<>(p.getStringSet("phones", new HashSet<>())).contains(phoneId)) {
+                for (byte[] key : LinkKeys.keysFor(p, phoneId)) {
+                    ok |= MessageDigest.isEqual(mac, LinkCrypto.mac(key, LinkCrypto.WAKE, nonce, tvId, phoneId));
+                }
+            }
             out.writeByte(ok ? 0 : 1);
             out.flush();
             if (!ok) return;
@@ -174,6 +235,8 @@ public class LinkWakeService extends Service {
             startActivity(open);
         } catch (Exception e) {
             Log.i(TAG, "wake failed: " + e.getMessage());
+        } finally {
+            deadline.cancel(false);
         }
     }
 
@@ -193,13 +256,5 @@ public class LinkWakeService extends Service {
         } catch (RuntimeException e) {
             Log.w(TAG, "cannot wake screen", e);
         }
-    }
-
-    private static byte[] mac(byte[] secret, byte[] nonce, String id) throws Exception {
-        Mac m = Mac.getInstance("HmacSHA256");
-        m.init(new SecretKeySpec(secret, "HmacSHA256"));
-        m.update(nonce);
-        m.update(id.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        return m.doFinal();
     }
 }

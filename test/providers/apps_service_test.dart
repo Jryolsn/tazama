@@ -265,7 +265,7 @@ void main() {
 
     await appsService.addCategory("New Category");
 
-    verify(database.insertCategory(CategoriesCompanion.insert(name: "New Category", order: 0)));
+    verify(database.insertCategory(CategoriesCompanion.insert(name: "New Category", order: 0, type: const Value(Category.Type))));
     verify(database.updateCategories([CategoriesCompanion(id: Value(existingCategory.id), order: Value(1))]));
   });
 

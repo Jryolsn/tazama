@@ -27,6 +27,7 @@ import 'package:flauncher/providers/reddit_slideshow.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/providers/unsplash_slideshow.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 class WallpaperService extends ChangeNotifier {
@@ -77,6 +78,7 @@ class WallpaperService extends ChangeNotifier {
       _settingsService.unsplashSlideshowEnabled && _slideshowFile != null ? _settingsService.unsplashAuthor : null;
 
   ImageProvider? _wallpaper;
+  String? _activeVideoPath;
   int get wallpaperRevision => _wallpaperRevision;
 
   ImageProvider? get wallpaper => _wallpaper;
@@ -91,7 +93,17 @@ class WallpaperService extends ChangeNotifier {
     orElse: () => FLauncherGradients.nebula,
   );
 
-  WallpaperService(this._settingsService) : _wallpaper = null {
+  final http.Client? _httpClient;
+
+  // At most one download per slideshow; a request made meanwhile runs once after.
+  bool _slideshowBusy = false;
+  bool _slideshowAgain = false;
+  bool _redditBusy = false;
+  bool _redditAgain = false;
+
+  WallpaperService(this._settingsService, {http.Client? httpClient})
+      : _wallpaper = null,
+        _httpClient = httpClient {
     _settingsService.addListener(_onSettingsChanged);
     _init();
   }
@@ -102,11 +114,12 @@ class WallpaperService extends ChangeNotifier {
   (bool, int) get _slideshowConfig =>
       (_settingsService.unsplashSlideshowEnabled, _settingsService.unsplashIntervalMinutes);
 
-  (bool, int, List<String>, String) _lastRedditConfig = (false, 0, [], '');
-  (bool, int, List<String>, String) get _redditConfig => (
+  // Subreddits joined to a string: records compare lists by identity, and prefs return a new list each read.
+  (bool, int, String, String) _lastRedditConfig = (false, 0, '', '');
+  (bool, int, String, String) get _redditConfig => (
     _settingsService.redditWallpaperEnabled,
     _settingsService.redditIntervalMinutes,
-    _settingsService.redditSubreddits,
+    _settingsService.redditSubreddits.join('\n'),
     _settingsService.redditSort,
   );
 
@@ -120,7 +133,7 @@ class WallpaperService extends ChangeNotifier {
     if (_initialized && _slideshowConfig != _lastSlideshowConfig) {
       _lastSlideshowConfig = _slideshowConfig;
       _updateSlideshowState();
-      _updateWallpaper(force: true);
+      _updateWallpaper();
     }
     if (_initialized && _redditConfig != _lastRedditConfig) {
       _lastRedditConfig = _redditConfig;
@@ -132,7 +145,7 @@ class WallpaperService extends ChangeNotifier {
       } else {
         _updateRedditState();
       }
-      _updateWallpaper(force: true);
+      _updateWallpaper();
     }
   }
 
@@ -154,9 +167,9 @@ class WallpaperService extends ChangeNotifier {
     _wallpaperVideoFile = File("${directory.path}/wallpaper_video");
     _wallpaperDayVideoFile = File("${directory.path}/wallpaper_day_video");
     _wallpaperNightVideoFile = File("${directory.path}/wallpaper_night_video");
-    _slideshow = UnsplashSlideshow(Directory("${directory.path}/slideshow"));
+    _slideshow = UnsplashSlideshow(Directory("${directory.path}/slideshow"), client: _httpClient);
     _slideshowFile = newestCachedImage(_slideshow.cacheDir);
-    _redditSlideshow = RedditSlideshow(Directory("${directory.path}/reddit_slideshow"));
+    _redditSlideshow = RedditSlideshow(Directory("${directory.path}/reddit_slideshow"), client: _httpClient);
     _redditFile = newestCachedImage(_redditSlideshow.cacheDir);
     _initialized = true;
 
@@ -169,20 +182,33 @@ class WallpaperService extends ChangeNotifier {
     _updateRedditState();
   }
 
-  void _updateSlideshowState() {
+  Future<void> _updateSlideshowState() async {
     _slideshowTimer?.cancel();
     _slideshowTimer = null;
     if (!_settingsService.unsplashSlideshowEnabled) return;
     final interval = Duration(minutes: _settingsService.unsplashIntervalMinutes);
     _slideshowTimer = Timer.periodic(interval, (_) => _advanceSlideshow());
-    final file = _slideshowFile;
     // Reuse the cached image after a reboot unless it is already due for a change.
-    if (file == null || DateTime.now().difference(file.lastModifiedSync()) >= interval) {
-      _advanceSlideshow();
-    }
+    if (await _isDue(_slideshowFile, interval) && _settingsService.unsplashSlideshowEnabled) _advanceSlideshow();
   }
 
   Future<void> _advanceSlideshow() async {
+    if (_slideshowBusy) {
+      _slideshowAgain = true;
+      return;
+    }
+    _slideshowBusy = true;
+    try {
+      do {
+        _slideshowAgain = false;
+        await _fetchSlideshow();
+      } while (_slideshowAgain && _settingsService.unsplashSlideshowEnabled);
+    } finally {
+      _slideshowBusy = false;
+    }
+  }
+
+  Future<void> _fetchSlideshow() async {
     final hour = DateTime.now().hour;
     // Same 6h-18h day/night split as the time-based wallpaper.
     final isDay = hour >= 6 && hour < 18;
@@ -199,19 +225,32 @@ class WallpaperService extends ChangeNotifier {
     _updateWallpaper(force: true);
   }
 
-  void _updateRedditState() {
+  Future<void> _updateRedditState() async {
     _redditTimer?.cancel();
     _redditTimer = null;
     if (!_settingsService.redditWallpaperEnabled) return;
     final interval = Duration(minutes: _settingsService.redditIntervalMinutes);
     _redditTimer = Timer.periodic(interval, (_) => advanceRedditWallpaper());
-    final file = _redditFile;
-    if (file == null || DateTime.now().difference(file.lastModifiedSync()) >= interval) {
-      advanceRedditWallpaper();
-    }
+    if (await _isDue(_redditFile, interval) && _settingsService.redditWallpaperEnabled) advanceRedditWallpaper();
   }
 
   Future<void> advanceRedditWallpaper() async {
+    if (_redditBusy) {
+      _redditAgain = true;
+      return;
+    }
+    _redditBusy = true;
+    try {
+      do {
+        _redditAgain = false;
+        await _fetchReddit();
+      } while (_redditAgain && _settingsService.redditWallpaperEnabled);
+    } finally {
+      _redditBusy = false;
+    }
+  }
+
+  Future<void> _fetchReddit() async {
     final result = await _redditSlideshow.next(
       subreddits: _settingsService.redditSubreddits,
       sort: RedditSort.fromKey(_settingsService.redditSort),
@@ -224,6 +263,15 @@ class WallpaperService extends ChangeNotifier {
     _redditFile = file;
     await _settingsService.setRedditWallpaperInfo(title: post.title, author: post.author, subreddit: post.subreddit);
     _updateWallpaper(force: true);
+  }
+
+  static Future<bool> _isDue(File? file, Duration interval) async {
+    if (file == null) return true;
+    try {
+      return DateTime.now().difference(await file.lastModified()) >= interval;
+    } on FileSystemException {
+      return true;
+    }
   }
 
   void _updateTimerState() {
@@ -292,8 +340,10 @@ class WallpaperService extends ChangeNotifier {
       newWallpaper = FileImage(_wallpaperFile);
     }
 
-    if (_wallpaper != newWallpaper || videoFile != null || force) {
+    // A video wallpaper is only remounted when the active file changes, not on every timer tick.
+    if (_wallpaper != newWallpaper || videoFile?.path != _activeVideoPath || force) {
       _wallpaper = newWallpaper;
+      _activeVideoPath = videoFile?.path;
       _wallpaperRevision++;
       notifyListeners();
     }

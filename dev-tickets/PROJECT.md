@@ -37,6 +37,18 @@ Read this before `README.md`'s generic method; these are the local details.
 - Mockups and screenshots go in `mockups/` with descriptive names
   (`desktop-weather-widget.png`).
 
+## Intentional upstream leftovers
+
+These Arc/FLauncher names stay on purpose; renaming them costs more than it gives or breaks installs:
+
+- `pubspec.yaml` `name: flauncher` (every `package:flauncher/...` import, `build.yaml`).
+- Java package and Gradle namespace `com.omeda.arc`, class names such as `ArcAccessibilityService`
+  (the service name in `enabled_accessibility_services` must not change, or the service turns off).
+- Channel names `me.efesser.flauncher/*` and `arc/quick_panel`, defined once in `lib/channels.dart`
+  and matched on the Java side.
+- `FLauncher Copyright Étienne Fesser` licence headers (GPL), credits in README, `NOTICE` and the about dialog.
+- Test data using `me.efesser.flauncher` as a package name.
+
 ## Verification
 
 - `flutter analyze` and `flutter test` (see `../AGENT.md` for FVM) when a local

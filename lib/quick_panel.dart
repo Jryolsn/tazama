@@ -11,6 +11,8 @@
  * (at your option) any later version.
  */
 
+import 'dart:async';
+
 import 'package:flauncher/actions.dart';
 import 'package:flauncher/flauncher_app.dart';
 import 'package:flauncher/providers/app_lock_service.dart';
@@ -31,14 +33,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flauncher/channels.dart';
 
-const _panelChannel = MethodChannel('arc/quick_panel');
+const _panelChannel = MethodChannel(quickPanelChannelName);
 
 /// Goes up by one each time the panel is shown, so it starts fresh (focus on the first row, current values).
 final _shown = ValueNotifier<int>(0);
 
 /// Which panel is up: 'quick' (hold Back), 'ha' (hold Home, the media panel), or null once closed so timers stop.
 final _mode = ValueNotifier<String?>(null);
+
+/// Bumped on every shown/hidden, so a reload that finishes after the panel closed changes nothing.
+int _openGen = 0;
+
+/// Lets a close drop full screen cameras and the dashboard pushed over the panel.
+final _navigatorKey = GlobalKey<NavigatorState>();
+
+void _popToPanel() => _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+
+/// Shows the media panel at once; settings are re-read in the background and the UI follows.
+void _openMediaPanel(HomeAssistantService homeAssistant, MediaPanelService mediaPanel) {
+  _mode.value = 'ha';
+  _shown.value++;
+  unawaited(Future.wait([homeAssistant.reloadForPanel(), mediaPanel.reload()]).catchError((_) => const <void>[]));
+}
 
 /// The app the panel was opened over, and the VPN status (from the accessibility service).
 final _currentApp = ValueNotifier<Map<dynamic, dynamic>?>(null);
@@ -54,6 +72,8 @@ Future<void> _loadCurrentApp() async {
 @pragma('vm:entry-point')
 Future<void> quickPanelMain() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // This engine stays loaded while the panel is closed, so keep its image cache small.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 24 << 20;
   final prefs = await SharedPreferences.getInstance();
   final settings = SettingsService(prefs);
   final brightness = BrightnessService(prefs);
@@ -65,15 +85,19 @@ Future<void> quickPanelMain() async {
 
   _panelChannel.setMethodCallHandler((call) async {
     if (call.method == 'hidden') {
+      _openGen++;
+      _popToPanel();
       _mode.value = null;
+      PaintingBinding.instance.imageCache.clear();
       return null;
     }
     if (call.method == 'shown') {
+      final gen = ++_openGen;
+      // In case 'hidden' never came (another panel took over).
+      _popToPanel();
       final mode = call.arguments is String ? call.arguments as String : 'quick';
       if (mode == 'ha') {
-        await Future.wait([homeAssistant.reload(), mediaPanel.reload()]);
-        _mode.value = mode;
-        _shown.value++;
+        _openMediaPanel(homeAssistant, mediaPanel);
         return null;
       }
       _mode.value = mode;
@@ -82,11 +106,14 @@ Future<void> quickPanelMain() async {
       await brightness.applyCurrentSlotBrightness();
       await lock.refresh();
       await _loadCurrentApp();
+      if (gen != _openGen) return null;
       _shown.value++;
       // Right after the panel opens the VPN table can still be missing: look once more shortly after.
       final first = _currentApp.value;
       if (first != null && first['covered'] == null && (first['vpn'] as Map?)?['up'] == true) {
-        Future.delayed(const Duration(milliseconds: 1200), _loadCurrentApp);
+        Future.delayed(const Duration(milliseconds: 1200), () {
+          if (gen == _openGen) _loadCurrentApp();
+        });
       }
     }
     return null;
@@ -118,6 +145,7 @@ class _QuickPanelApp extends StatelessWidget {
     return Selector<SettingsService, Color>(
       selector: (_, settings) => settings.accentColor,
       builder: (context, accentColor, _) => MaterialApp(
+        navigatorKey: _navigatorKey,
         debugShowCheckedModeBanner: false,
         title: 'Tazama quick settings',
         theme: arcTheme(accentColor),
@@ -276,11 +304,8 @@ class _QuickPanel extends StatelessWidget {
             leading: const Icon(Icons.view_sidebar_outlined),
             autofocus: first,
             title: Text('Media panel', style: textStyle),
-            onPressed: () async {
-              await Future.wait([context.read<HomeAssistantService>().reload(), context.read<MediaPanelService>().reload()]);
-              _mode.value = 'ha';
-              _shown.value++;
-            },
+            onPressed: () =>
+                _openMediaPanel(context.read<HomeAssistantService>(), context.read<MediaPanelService>()),
           ),
         ];
     }

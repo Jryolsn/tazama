@@ -52,6 +52,8 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -67,8 +69,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Shows the camera of a phone running Tazama Link (camera-app/ in this repository), full screen
@@ -79,11 +79,14 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
     private static final String TAG = "PhoneCamera";
     private static final String SERVICE_TYPE = "_tazamacam._tcp";
     private static final int PORT = 47800;
-    private static final byte[] MAGIC = {'T', 'Z', 'C', '1'};
     private static final int MODE_AUTH = 1, MODE_PAIR_CODE = 2;
-    private static final int T_SET = 1, T_START = 2;
-    private static final int P_FORMAT = 1, P_STATE = 2, P_VIDEO = 3, P_ERROR = 4, P_SOURCE = 5;
+    private static final int T_SET = 1, T_START = 2, T_PING = 3;
+    private static final int P_FORMAT = 1, P_STATE = 2, P_VIDEO = 3, P_ERROR = 4, P_SOURCE = 5, P_PONG = 6;
+    /** Keepalive; the read timeout below is 8 s, so a paused phone that only answers pings stays connected. */
+    private static final long PING_MS = 3000;
     private static final int FLAG_CONFIG = 1;
+    /** Phone to TV limits: video frames (flags + pts + data) and everything else. */
+    private static final int MAX_VIDEO = 4 * 1024 * 1024, MAX_MESSAGE = 64 * 1024;
 
     private static final String[] SIZES = {"1920x1080", "1280x720"};
     private static final String[] FPS = {"30", "60"};
@@ -91,7 +94,6 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
 
     private SharedPreferences prefs;
     private String tvId, tvName;
-    private byte[] tvKey;
     private String pairCode;
 
     // Views
@@ -111,6 +113,8 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
     private Thread worker;
     private volatile Socket socket;
     private volatile DataOutputStream out;
+    /** The session socket during the handshake, so leaving the view can close it too. */
+    private volatile Socket pending;
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
     private NsdManager nsd;
     private NsdManager.DiscoveryListener discovery;
@@ -137,12 +141,15 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
     private static final class Phone {
         final String id, name, host;
         final int port;
+        /** The phone advertises pair=1: someone typed a code on it. */
+        final boolean pairing;
 
-        Phone(String id, String name, String host, int port) {
+        Phone(String id, String name, String host, int port, boolean pairing) {
             this.id = id;
             this.name = name;
             this.host = host;
             this.port = port;
+            this.pairing = pairing;
         }
     }
 
@@ -176,6 +183,8 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         stopDiscovery();
         Socket s = socket;
         if (s != null) sender.execute(() -> closeQuietly(s));
+        Socket p = pending;
+        if (p != null) sender.execute(() -> closeQuietly(p));
         if (worker != null) worker.interrupt();
         if (codecHandler != null) {
             codecHandler.post(this::releaseDecoder);
@@ -193,22 +202,8 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
     // ---- identity and pairing ----
 
     private void loadIdentity() {
+        LinkKeys.ensureIdentity(prefs);
         tvId = prefs.getString("tv_id", null);
-        String key = prefs.getString("tv_key", null);
-        if (tvId == null || key == null) {
-            SecureRandom r = new SecureRandom();
-            byte[] id = new byte[8];
-            r.nextBytes(id);
-            tvKey = new byte[32];
-            r.nextBytes(tvKey);
-            StringBuilder sb = new StringBuilder();
-            for (byte b : id) sb.append(String.format("%02x", b));
-            tvId = sb.toString();
-            prefs.edit().putString("tv_id", tvId)
-                    .putString("tv_key", Base64.encodeToString(tvKey, Base64.NO_WRAP)).apply();
-        } else {
-            tvKey = Base64.decode(key, Base64.NO_WRAP);
-        }
         String name = Settings.Global.getString(getContentResolver(), "device_name");
         tvName = name == null || name.isEmpty() ? Build.MODEL : name;
         pairCode = String.format(Locale.ROOT, "%06d", new SecureRandom().nextInt(1_000_000));
@@ -227,21 +222,13 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
     }
 
     private void forgetPhones() {
-        prefs.edit().remove("phones").remove("last_id").remove("last_host").remove("last_port").apply();
+        LinkKeys.forgetPhones(prefs);
     }
 
     private String qrText() {
         return "tazamacam://pair?v=1&id=" + tvId
-                + "&k=" + Base64.encodeToString(tvKey, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING)
+                + "&k=" + Base64.encodeToString(LinkKeys.tvKey(prefs), Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING)
                 + "&n=" + Uri.encode(tvName);
-    }
-
-    private static byte[] mac(byte[] secret, byte[] nonce, String id) throws Exception {
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(secret, "HmacSHA256"));
-        mac.update(nonce);
-        mac.update(id.getBytes(StandardCharsets.UTF_8));
-        return mac.doFinal();
     }
 
     // ---- discovery ----
@@ -305,7 +292,8 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
                 if (id != null && info.getHost() != null) {
                     String idS = new String(id, StandardCharsets.UTF_8);
                     String name = info.getServiceName().replaceFirst("^Tazama Camera ", "");
-                    found.put(idS, new Phone(idS, name, info.getHost().getHostAddress(), info.getPort()));
+                    boolean pairing = info.getAttributes().get("pair") != null;
+                    found.put(idS, new Phone(idS, name, info.getHost().getHostAddress(), info.getPort(), pairing));
                 }
                 ui.post(() -> {
                     resolving = false;
@@ -333,18 +321,16 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         // One calm message per phase instead of a new text for every attempt.
         long searchingSince = System.currentTimeMillis();
         boolean lostStream = false;
-        boolean codeTurn = false;
         while (running) {
             Set<String> paired = pairedPhones();
             if (paired.isEmpty() || forcePairing) {
                 showPairing(true);
                 for (Phone p : new ArrayList<>(found.values())) {
                     if (!running) return;
-                    // Alternate: a phone that scanned the QR code knows our key; one that typed the code knows the code.
-                    int r = session(p, codeTurn ? MODE_PAIR_CODE : MODE_AUTH);
+                    // The code only goes to a phone waiting for one; the rest may have scanned the QR code.
+                    int r = p.pairing ? session(p, MODE_PAIR_CODE, null) : connect(p);
                     if (r == ENDED) searchingSince = System.currentTimeMillis();
                 }
-                codeTurn = !codeTurn;
                 sleep(1200);
                 continue;
             }
@@ -356,14 +342,14 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
             if (fresh != null) candidates.add(fresh);
             else if (lastId != null && prefs.getString("last_host", null) != null) {
                 candidates.add(new Phone(lastId, prefs.getString("name." + lastId, "phone"),
-                        prefs.getString("last_host", null), prefs.getInt("last_port", PORT)));
+                        prefs.getString("last_host", null), prefs.getInt("last_port", PORT), false));
             }
             for (Phone p : found.values()) if (paired.contains(p.id) && !p.id.equals(lastId)) candidates.add(p);
 
             boolean streamed = false;
             for (Phone p : candidates) {
                 if (!running) return;
-                int r = session(p, MODE_AUTH);
+                int r = connect(p);
                 if (r == ENDED) {
                     streamed = true;
                     break;
@@ -388,10 +374,26 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         }
     }
 
-    /** One connection: handshake, then stream until it ends. */
-    private int session(Phone phone, int mode) {
+    /** Tries each key this phone may hold until one is accepted. */
+    private int connect(Phone phone) {
+        int r = DENIED;
+        for (byte[] key : LinkKeys.keysFor(prefs, phone.id)) {
+            r = session(phone, MODE_AUTH, key);
+            if (r != DENIED || !running) return r;
+        }
+        return r;
+    }
+
+    /**
+     * One connection: protocol v2 handshake (camera-app/PROTOCOL.md), then stream until it ends.
+     * MODE_AUTH uses the given key; MODE_PAIR_CODE derives a new key for the phone from the code and ECDH.
+     */
+    private int session(Phone phone, int mode, byte[] key) {
         Socket s = new Socket();
+        pending = s;
+        Runnable ping = null;
         try {
+            if (!running) return UNREACHABLE;
             s.setTcpNoDelay(true);
             s.setReceiveBufferSize(1 << 20);
             s.connect(new InetSocketAddress(phone.host, phone.port), 1500);
@@ -400,28 +402,59 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
             DataOutputStream o = new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));
             byte[] magic = new byte[4];
             in.readFully(magic);
-            if (!java.util.Arrays.equals(magic, MAGIC)) return UNREACHABLE;
-            byte[] nonce = new byte[16];
-            in.readFully(nonce);
-            String phoneId = in.readUTF();
-            String phoneName = in.readUTF();
+            if (!java.util.Arrays.equals(magic, LinkCrypto.MAGIC)) return UNREACHABLE;
+            byte[] nonceP = new byte[16];
+            in.readFully(nonceP);
+            String phoneId = LinkCrypto.readShortUtf(in, LinkCrypto.MAX_ID);
+            String phoneName = LinkCrypto.readShortUtf(in, LinkCrypto.MAX_NAME);
+            // Keys and the code are tied to the id the phone advertised; anything else is not that phone.
+            if (!phoneId.equals(phone.id)) return UNREACHABLE;
 
+            byte[] nonceT = new byte[16];
+            new SecureRandom().nextBytes(nonceT);
             o.writeByte(mode);
+            o.write(nonceT);
             o.writeUTF(tvId);
             o.writeUTF(tvName);
+            byte[] code = pairCode.getBytes(StandardCharsets.UTF_8);
+            KeyPair own = null;
+            byte[] pkTv = null;
             if (mode == MODE_AUTH) {
-                o.write(mac(tvKey, nonce, tvId));
+                o.write(LinkCrypto.mac(key, LinkCrypto.TV_AUTH, nonceP, nonceT, tvId, phoneId));
             } else {
-                o.write(mac(pairCode.getBytes(StandardCharsets.UTF_8), nonce, tvId));
-                o.write(tvKey);
+                own = LinkCrypto.ephemeralKeyPair();
+                pkTv = own.getPublic().getEncoded();
+                LinkCrypto.writeBlob(o, pkTv);
+                o.write(LinkCrypto.mac(code, LinkCrypto.PAIR_TV, nonceP, nonceT, tvId, phoneId, pkTv));
             }
             o.flush();
             if (in.readUnsignedByte() != OK) return DENIED;
+            if (mode == MODE_PAIR_CODE) {
+                byte[] pkPhone = LinkCrypto.readBlob(in, LinkCrypto.MAX_PUBLIC_KEY);
+                byte[] codeProof = new byte[32];
+                in.readFully(codeProof);
+                if (!MessageDigest.isEqual(codeProof,
+                        LinkCrypto.mac(code, LinkCrypto.PAIR_PHONE, nonceT, nonceP, phoneId, tvId, pkPhone, pkTv))) {
+                    return DENIED;
+                }
+                key = LinkCrypto.pairKey(LinkCrypto.agree(own.getPrivate(), pkPhone), nonceP, nonceT, tvId, phoneId,
+                        pkTv, pkPhone);
+            }
+            // The phone proves it holds the key before we show anything or remember it.
+            byte[] proof = new byte[32];
+            in.readFully(proof);
+            if (!MessageDigest.isEqual(proof, LinkCrypto.mac(key, LinkCrypto.PHONE_AUTH, nonceT, nonceP, phoneId, tvId))) {
+                return DENIED;
+            }
+            if (mode == MODE_PAIR_CODE) LinkKeys.savePhoneKey(prefs, phoneId, key);
+            else if (java.util.Arrays.equals(key, LinkKeys.tvKey(prefs))) LinkKeys.dropPhoneKey(prefs, phoneId);
 
-            Phone p = new Phone(phoneId, phoneName, phone.host, phone.port);
+            Phone p = new Phone(phoneId, phoneName, phone.host, phone.port, false);
             savePhone(p);
             forcePairing = false;
             showPairing(false);
+            // Left the view during the handshake: do not start the phone's camera.
+            if (!running) return UNREACHABLE;
             showStatus("Starting the camera on " + phoneName + "…");
             s.setSoTimeout(8000);
             socket = s;
@@ -435,12 +468,23 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
             send(T_SET, "stabilization", prefs.getString("stabilization", "off"));
             send(T_SET, "focus", prefs.getString("focus", "auto"));
             sendRaw(T_START, new byte[0]);
+            ping = new Runnable() {
+                @Override
+                public void run() {
+                    if (socket != s) return;
+                    sendRaw(T_PING, new byte[0]);
+                    ui.postDelayed(this, PING_MS);
+                }
+            };
+            ui.postDelayed(ping, PING_MS);
             readLoop(in);
             return ENDED;
         } catch (Exception e) {
             Log.i(TAG, "session " + phone.host + ": " + e);
             return socket == s ? ENDED : UNREACHABLE;
         } finally {
+            if (ping != null) ui.removeCallbacks(ping);
+            if (pending == s) pending = null;
             if (socket == s) {
                 socket = null;
                 out = null;
@@ -459,8 +503,9 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         while (running) {
             int type = in.readUnsignedByte();
             int len = in.readInt();
-            if (len < 0 || len > 32 * 1024 * 1024) throw new IOException("bad packet");
+            if (len < 0 || len > (type == P_VIDEO ? MAX_VIDEO : MAX_MESSAGE)) throw new IOException("bad packet");
             if (type == P_VIDEO) {
+                if (len < 9) throw new IOException("bad video packet");
                 int flags = in.readUnsignedByte();
                 long pts = in.readLong();
                 int n = len - 9;
@@ -515,8 +560,10 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
 
     /** Writes on the sender thread (never the main thread). */
     private void sendRaw(int type, byte[] payload) {
+        // Read together, so a failed write closes this session's socket and never a newer one.
+        Socket s = socket;
         DataOutputStream o = out;
-        if (o == null) return;
+        if (o == null || s == null) return;
         sender.execute(() -> {
             try {
                 synchronized (o) {
@@ -526,7 +573,7 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
                     o.flush();
                 }
             } catch (IOException e) {
-                closeQuietly(socket);
+                closeQuietly(s);
             }
         });
     }
@@ -693,7 +740,7 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         pairing.addView(pairingStep("1. Get the phone app",
                 qrBitmap(appDownloadUrl(), 480),
                 "Scan with the phone's camera and install\nTazama Link. Or use Obtainium:\n"
-                        + "github.com/Jryolsn/tazama, filter \"camera\""));
+                        + "github.com/Jryolsn/tazama, release title filter \"^Tazama Link\""));
         pairing.addView(pairingStep("2. Pair",
                 qrBitmap(qrText(), 480),
                 "In Tazama Link tap \"Scan TV code\".\nOr tap \"Enter code instead\" and type\n"
@@ -785,16 +832,9 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         return col;
     }
 
-    /** The phone APK published in the same GitHub release as this TV build. */
+    /** Tazama Link has its own releases (title "Tazama Link ..."), released only when the phone app changes. */
     private String appDownloadUrl() {
-        String version = null;
-        try {
-            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) {
-        }
-        if (version == null || version.isEmpty()) return "https://github.com/Jryolsn/tazama/releases";
-        return "https://github.com/Jryolsn/tazama/releases/download/v" + version
-                + "/tazama-camera-" + version + "-arm64-v8a.apk";
+        return "https://github.com/Jryolsn/tazama/releases?q=Tazama+Link&expanded=true";
     }
 
     private void cycle(String key, String[] values, int dir) {

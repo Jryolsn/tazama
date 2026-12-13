@@ -1,0 +1,37 @@
+name: Lint workflows
+
+# Catches broken workflow files before they reach dev. Run tools/ci/lint-workflows.sh locally too.
+on:
+  pull_request:
+    paths:
+      - ".github/**"
+      - "tools/ci/**"
+  push:
+    branches: [dev, main]
+    paths:
+      - ".github/**"
+      - "tools/ci/**"
+
+permissions:
+  contents: read
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install actionlint
+        run: |
+          curl -sSfL -o actionlint.tgz \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tgz" | sha256sum -c -
+          tar xzf actionlint.tgz -C "$RUNNER_TEMP" actionlint
+          rm actionlint.tgz
+      - name: Lint
+        run: ACTIONLINT="$RUNNER_TEMP/actionlint" tools/ci/lint-workflows.sh

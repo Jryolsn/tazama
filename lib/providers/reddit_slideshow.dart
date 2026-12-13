@@ -21,7 +21,8 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flauncher/providers/unsplash_slideshow.dart'
-    show pruneCache, newestCachedImage, slideshowMaxCachedFiles;
+    show pruneCache, slideshowMaxCachedFiles;
+import 'package:flauncher/providers/slideshow_download.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -49,6 +50,12 @@ class RedditWallpaper {
 
   String get credit => "r/$subreddit • u/$author";
 
+  /// The preview source is used as-is up to this width.
+  static const int maxSourceWidth = 2560;
+
+  /// Otherwise the largest scaled preview up to this width is used.
+  static const int maxPreviewWidth = 1920;
+
   static RedditWallpaper? fromJson(Map<String, dynamic> data) {
     if (data['over_18'] == true) return null;
     if (data['stickied'] == true) return null;
@@ -66,13 +73,28 @@ class RedditWallpaper {
     int? height;
     String? previewUrl;
 
+    int? previewWidth;
+    int? previewHeight;
     if (data['preview'] is Map && data['preview']['images'] is List) {
       final images = data['preview']['images'] as List;
       if (images.isNotEmpty && images.first is Map && images.first['source'] is Map) {
-        final source = images.first['source'] as Map;
+        final image = images.first as Map;
+        final source = image['source'] as Map;
         width = source['width'] as int?;
         height = source['height'] as int?;
-        previewUrl = (source['url'] as String?)?.replaceAll('&amp;', '&');
+        // Originals on wallpaper subs are often 5-20 MB; a TV only needs ~1080p.
+        Map? best;
+        if (width != null && width <= maxSourceWidth) {
+          best = source;
+        } else if (image['resolutions'] is List) {
+          for (final r in (image['resolutions'] as List).whereType<Map>()) {
+            final w = r['width'];
+            if (w is int && w <= maxPreviewWidth && (best == null || w > (best['width'] as int))) best = r;
+          }
+        }
+        previewUrl = (best?['url'] as String?)?.replaceAll('&amp;', '&');
+        previewWidth = best?['width'] as int?;
+        previewHeight = best?['height'] as int?;
       }
     }
 
@@ -83,10 +105,12 @@ class RedditWallpaper {
 
     String? imageUrl;
     final directUrl = (data['url_overridden_by_dest'] ?? data['url']) as String?;
-    if (directUrl != null && _isDirectImageUrl(directUrl)) {
-      imageUrl = directUrl;
-    } else if (previewUrl != null && previewUrl.isNotEmpty) {
+    if (previewUrl != null && previewUrl.isNotEmpty) {
       imageUrl = previewUrl;
+      width = previewWidth ?? width;
+      height = previewHeight ?? height;
+    } else if (directUrl != null && _isDirectImageUrl(directUrl)) {
+      imageUrl = directUrl;
     } else if (data['is_gallery'] == true && data['media_metadata'] is Map) {
       final meta = data['media_metadata'] as Map<String, dynamic>;
       for (final entry in meta.values) {
@@ -300,7 +324,7 @@ class RedditSlideshow {
         Uri.parse('https://www.reddit.com/api/v1/access_token'),
         headers: {'Authorization': authHeader, 'User-Agent': userAgent},
         body: body,
-      );
+      ).timeout(slideshowRequestTimeout);
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -449,7 +473,7 @@ class RedditSlideshow {
       final headers = {'Authorization': 'Bearer $token', 'User-Agent': userAgent};
 
       try {
-        final response = await _client.get(uri, headers: headers);
+        final response = await _client.get(uri, headers: headers).timeout(slideshowRequestTimeout);
         if (_noteRateLimit(response)) return [];
         if (response.statusCode == 200) {
           final wallpapers = _parseJsonListing(response.body);
@@ -470,7 +494,7 @@ class RedditSlideshow {
       var rssResponse = await _client.get(
         rssUri,
         headers: {'User-Agent': rssUserAgent, 'Accept': 'application/atom+xml,application/xml,text/xml'},
-      );
+      ).timeout(slideshowRequestTimeout);
 
       if (_noteRateLimit(rssResponse)) return [];
       if (rssResponse.statusCode != 200) {
@@ -478,7 +502,7 @@ class RedditSlideshow {
         rssResponse = await _client.get(
           rssUri,
           headers: {'User-Agent': browserUserAgent, 'Accept': 'application/atom+xml,application/xml,text/xml'},
-        );
+        ).timeout(slideshowRequestTimeout);
       }
 
       if (_noteRateLimit(rssResponse)) return [];
@@ -500,7 +524,7 @@ class RedditSlideshow {
       final jsonResponse = await _client.get(
         jsonUri,
         headers: {'User-Agent': browserUserAgent, 'Accept': 'application/json'},
-      );
+      ).timeout(slideshowRequestTimeout);
 
       if (_noteRateLimit(jsonResponse)) return [];
       if (jsonResponse.statusCode == 200) {
@@ -570,16 +594,16 @@ class RedditSlideshow {
 
     for (final post in candidatePosts) {
       try {
-        final imageResponse = await _client.get(Uri.parse(post.imageUrl), headers: {'User-Agent': browserUserAgent});
-        if (imageResponse.statusCode != 200 || imageResponse.bodyBytes.isEmpty) {
-          debugPrint('Reddit: Failed to download ${post.imageUrl} (${imageResponse.statusCode})');
+        final file = await downloadSlideshowImage(
+          _client,
+          Uri.parse(post.imageUrl),
+          File('${cacheDir.path}/${post.id}.jpg'),
+          headers: {'User-Agent': browserUserAgent},
+        );
+        if (file == null) {
+          debugPrint('Reddit: Failed to download ${post.imageUrl}');
           continue;
         }
-
-        await cacheDir.create(recursive: true);
-        final tmp = File('${cacheDir.path}/${post.id}.part');
-        await tmp.writeAsBytes(imageResponse.bodyBytes, flush: true);
-        final file = await tmp.rename('${cacheDir.path}/${post.id}.jpg');
         await pruneCache(cacheDir, keep: slideshowMaxCachedFiles);
 
         return (file, post);

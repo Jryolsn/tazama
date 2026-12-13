@@ -20,7 +20,6 @@ import java.util.Set;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.view.Gravity;
-import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -61,10 +60,13 @@ public class ArcAccessibilityService extends AccessibilityService {
     private static final String QUICK_PANEL = "com.omeda.arc.QuickPanel";
     private static final String VPN_GATE = "com.omeda.arc.VpnGate";
     private static final String HOME_SCREEN = "com.omeda.arc.MainActivity";
+    private static final String WEB_SHORTCUT = "com.omeda.arc.WebShortcut";
     private static final long RECHECK_MS = 30_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String foreground;
+    /** A web shortcut handles Back itself (hold Back closes it), so the service leaves Back alone there. */
+    private boolean webShortcutInFront;
     private String gatedPackage;
     private long gatedAt;
     private String vpnGatedPackage;
@@ -75,6 +77,10 @@ public class ArcAccessibilityService extends AccessibilityService {
         if (up) return;
         if (foreground != null) checkVpn(foreground, true);
         stopGuardedInBackground();
+    };
+    /** The VPN's app list was read in the background: the open app may now turn out to be uncovered. */
+    private final Runnable vpnRangesListener = () -> {
+        if (foreground != null) checkVpn(foreground, false);
     };
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override
@@ -113,6 +119,13 @@ public class ArcAccessibilityService extends AccessibilityService {
 
     private View noticeView;
     private final Runnable hideNotice = this::removeNotice;
+    /** Cached so onKeyEvent, which sees every key in the system, doesn't read prefs each time. */
+    private int quickKey = KeyEvent.KEYCODE_UNKNOWN;
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener = (sp, key) -> {
+        if (key == null || KEY_QUICK_KEY.equals(key)) {
+            quickKey = (int) sp.getLong(KEY_QUICK_KEY, KeyEvent.KEYCODE_UNKNOWN);
+        }
+    };
 
     private void displayNotice(String title, String message, byte[] icon, int seconds, String corner) {
         removeNotice();
@@ -129,7 +142,7 @@ public class ArcAccessibilityService extends AccessibilityService {
         card.setPadding(Math.round(8 * dp), Math.round(8 * dp), Math.round(14 * dp), Math.round(8 * dp));
         card.setElevation(8 * dp);
 
-        android.graphics.Bitmap bitmap = icon == null ? null : android.graphics.BitmapFactory.decodeByteArray(icon, 0, icon.length);
+        android.graphics.Bitmap bitmap = decodeIcon(icon, Math.round(30 * dp));
         if (bitmap != null) {
             android.widget.ImageView image = new android.widget.ImageView(this);
             image.setImageBitmap(bitmap);
@@ -189,6 +202,21 @@ public class ArcAccessibilityService extends AccessibilityService {
         handler.postDelayed(hideNotice, Math.max(2, seconds) * 1000L);
     }
 
+    /** Decodes the notice icon at roughly the size it is shown, so a large image doesn't waste memory. */
+    private static android.graphics.Bitmap decodeIcon(byte[] icon, int size) {
+        if (icon == null || icon.length == 0) return null;
+        android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(icon, 0, icon.length, options);
+        int sample = 1;
+        while (options.outWidth / (sample * 2) >= size && options.outHeight / (sample * 2) >= size) {
+            sample *= 2;
+        }
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = sample;
+        return android.graphics.BitmapFactory.decodeByteArray(icon, 0, icon.length, options);
+    }
+
     private void removeNotice() {
         handler.removeCallbacks(hideNotice);
         if (noticeView != null) {
@@ -226,17 +254,23 @@ public class ArcAccessibilityService extends AccessibilityService {
         } else {
             registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
         }
+        quickKey = (int) prefs(this).getLong(KEY_QUICK_KEY, KeyEvent.KEYCODE_UNKNOWN);
+        prefs(this).registerOnSharedPreferenceChangeListener(prefsListener);
         handler.postDelayed(recheck, RECHECK_MS);
         VpnGuard.start(this);
         VpnGuard.addListener(vpnListener);
+        VpnGuard.addRangesListener(vpnRangesListener);
         // Get the quick panel's engine going once things have settled, so holding Home opens it at once.
         handler.postDelayed(() -> QuickPanelActivity.warmUp(this), 15_000);
     }
 
     @Override
     public boolean onUnbind(Intent intent) {
-        handler.removeCallbacks(recheck);
+        // Drops recheck, long presses, the stock-home check, notice timeout and the warm-up.
+        handler.removeCallbacksAndMessages(null);
+        prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener);
         VpnGuard.removeListener(vpnListener);
+        VpnGuard.removeRangesListener(vpnRangesListener);
         hideVpnToast();
         try {
             unregisterReceiver(screenOff);
@@ -244,6 +278,7 @@ public class ArcAccessibilityService extends AccessibilityService {
             // not registered
         }
         removeDim();
+        removeNotice();
         hidePanel();
         instance = null;
         return super.onUnbind(intent);
@@ -262,6 +297,12 @@ public class ArcAccessibilityService extends AccessibilityService {
             return;
         }
         if (replaceStockHome(pkg, cls)) return;
+        boolean ownApp = pkg.equals(getPackageName());
+        if (ownApp && cls.startsWith(WEB_SHORTCUT)) {
+            webShortcutInFront = true;
+            return;
+        }
+        if (!ownApp || cls.startsWith(HOME_SCREEN)) webShortcutInFront = false;
         // Arc's own overlays (VPN note, dim layer, Flutter views) aren't an app change; only its home screen is.
         if (pkg.equals(getPackageName()) && !cls.startsWith(HOME_SCREEN)) return;
         boolean entered = !pkg.equals(foreground);
@@ -419,7 +460,11 @@ public class ArcAccessibilityService extends AccessibilityService {
 
     private void removeDim() {
         if (dimView != null) {
-            getSystemService(WindowManager.class).removeView(dimView);
+            try {
+                getSystemService(WindowManager.class).removeView(dimView);
+            } catch (IllegalArgumentException ignored) {
+                // already gone
+            }
             dimView = null;
         }
     }
@@ -428,10 +473,8 @@ public class ArcAccessibilityService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
-        Log.d("ArcKeys", "key " + event.getKeyCode() + " action " + event.getAction() + " repeat " + event.getRepeatCount());
         if (event.getKeyCode() == KeyEvent.KEYCODE_HOME) return onHomeKey(event);
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return onBackKey(event);
-        int quickKey = (int) prefs(this).getLong(KEY_QUICK_KEY, KeyEvent.KEYCODE_UNKNOWN);
         boolean isQuickKey = event.getKeyCode() == quickKey
                 || (quickKey == KeyEvent.KEYCODE_UNKNOWN && isDefaultQuickKey(event.getKeyCode()));
         if (!isQuickKey) return false;
@@ -454,8 +497,12 @@ public class ArcAccessibilityService extends AccessibilityService {
         showPanel();
     };
 
-    /** Holding Back opens the quick panel; a normal press is sent as Back on release. */
+    /** Holding Back opens the quick panel (except in web shortcuts); a normal press is sent as Back on release. */
     private boolean onBackKey(KeyEvent event) {
+        if (webShortcutInFront) {
+            handler.removeCallbacks(backLongPress);
+            return false;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() == 0) {
                 backLongPressed = false;
@@ -553,7 +600,6 @@ public class ArcAccessibilityService extends AccessibilityService {
         if (!replacingLauncher() || !otherHomes.contains(pkg)) return false;
         handler.removeCallbacks(checkStockHome);
         handler.postDelayed(checkStockHome, 250);
-        Log.d("ArcHome", "event " + pkg + "/" + cls);
         return true;
     }
 
@@ -563,7 +609,6 @@ public class ArcAccessibilityService extends AccessibilityService {
         long now = SystemClock.elapsedRealtime();
         if (now - redirectedAt < 1_500) return;
         redirectedAt = now;
-        Log.d("ArcHome", "replacing " + active);
         openArcHome();
     };
 

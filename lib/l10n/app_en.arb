@@ -32,6 +32,7 @@
     "launcherSections": "Sections",
     "layout": "Layout",
     "loading": "Loading",
+    "loadingAppsFailed": "Could not load the apps. Trying again...",
     "manual": "Manual",
     "modifySection": "Modify section",
     "name": "Name",

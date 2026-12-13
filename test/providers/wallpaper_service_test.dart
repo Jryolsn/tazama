@@ -16,13 +16,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flauncher/gradients.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mockito/mockito.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -49,7 +53,8 @@ MockSettingsService _createSettingsService({
   when(s.unsplashIntervalMinutes).thenReturn(unsplashIntervalMinutes);
   when(s.redditWallpaperEnabled).thenReturn(redditWallpaperEnabled);
   when(s.redditIntervalMinutes).thenReturn(redditIntervalMinutes);
-  when(s.redditSubreddits).thenReturn(redditSubreddits);
+  // A fresh list per read, like SharedPreferences.getStringList.
+  when(s.redditSubreddits).thenAnswer((_) => List.of(redditSubreddits));
   when(s.redditSort).thenReturn(redditSort);
   when(s.redditClientId).thenReturn(redditClientId);
   when(s.redditClientSecret).thenReturn(redditClientSecret);
@@ -148,6 +153,29 @@ void main() {
   });
 
   group("reddit wallpaper", () {
+    test("only one download runs at a time", () async {
+      final settingsService = _createSettingsService(redditWallpaperEnabled: true);
+      var requests = 0;
+      final hang = Completer<http.Response>();
+      final client = MockClient((_) {
+        requests++;
+        return hang.future;
+      });
+      final wallpaperService = WallpaperService(settingsService, httpClient: client);
+      await untilCalled(pathProviderPlatform.getApplicationDocumentsPath());
+      await pumpEventQueue();
+      expect(requests, 1); // the start-up fetch, now stalled
+
+      wallpaperService.advanceRedditWallpaper();
+      wallpaperService.advanceRedditWallpaper();
+      await pumpEventQueue();
+      expect(requests, 1);
+
+      hang.complete(http.Response("down", 500));
+      await pumpEventQueue();
+      wallpaperService.dispose();
+    });
+
     test("credit is null when disabled or file is missing", () async {
       final settingsService = _createSettingsService(
         redditWallpaperEnabled: false,
@@ -176,6 +204,41 @@ void main() {
       await wallpaperService.pickVideoWallpaper(video);
 
       verify(settingsService.setRedditWallpaperEnabled(false)).called(1);
+    });
+  });
+
+  group("wallpaper revision", () {
+    test("unrelated settings change keeps revision", () async {
+      final settingsService = _createSettingsService();
+      final wallpaperService = WallpaperService(settingsService);
+      await untilCalled(pathProviderPlatform.getApplicationDocumentsPath());
+      await pumpEventQueue();
+      final listener = verify(settingsService.addListener(captureAny)).captured.single as VoidCallback;
+
+      final revision = wallpaperService.wallpaperRevision;
+      listener();
+      listener();
+
+      expect(wallpaperService.wallpaperRevision, revision);
+    });
+
+    test("time-based tick with an unchanged video keeps revision", () {
+      final video = File("./wallpaper_video")..writeAsBytesSync([0x01]);
+      addTearDown(() {
+        if (video.existsSync()) video.deleteSync();
+      });
+      fakeAsync((async) {
+        final settingsService = _createSettingsService(timeBasedWallpaperEnabled: true);
+        final wallpaperService = WallpaperService(settingsService);
+        async.flushMicrotasks();
+        expect(wallpaperService.wallpaperVideoFile, isNotNull);
+
+        final revision = wallpaperService.wallpaperRevision;
+        async.elapse(const Duration(minutes: 2, seconds: 1));
+
+        expect(wallpaperService.wallpaperRevision, revision);
+        wallpaperService.dispose();
+      });
     });
   });
 }
