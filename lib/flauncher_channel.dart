@@ -19,11 +19,12 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flauncher/channels.dart';
 
 class FLauncherChannel {
-  static const _methodChannel = MethodChannel('me.efesser.flauncher/method');
-  static const _appsEventChannel = EventChannel('me.efesser.flauncher/event_apps');
-  static const _networkEventChannel = EventChannel('me.efesser.flauncher/event_network');
+  static const _methodChannel = MethodChannel(mainMethodChannelName);
+  static const _appsEventChannel = EventChannel(appsEventChannelName);
+  static const _networkEventChannel = EventChannel(networkEventChannelName);
 
   static const _watchNextMaxItems = 50;
 

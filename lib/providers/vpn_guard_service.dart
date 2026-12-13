@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flauncher/channels.dart';
 
 class VpnStatus {
   final bool up;
@@ -72,8 +73,8 @@ class VpnApp {
 }
 
 class VpnGuardService extends ChangeNotifier {
-  static const _channel = MethodChannel('me.efesser.flauncher/method');
-  static const _events = EventChannel('me.efesser.flauncher/event_vpn');
+  static const _channel = MethodChannel(mainMethodChannelName);
+  static const _events = EventChannel(vpnEventChannelName);
 
   Set<String> _guarded = {};
   String _mode = 'block';

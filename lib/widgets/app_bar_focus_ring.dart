@@ -56,14 +56,14 @@ class AppBarFocusRing extends StatefulWidget {
 }
 
 class _AppBarFocusRingState extends State<AppBarFocusRing> {
+  // Fixed default, see SettingsService.accentColorHex.
+  static final Color accentColor = Color(int.parse('FF$ACCENT_COLOR_WHITE', radix: 16));
   bool _isFocused = false;
   bool _isHovered = false;
   bool _isPressed = false;
 
   @override
   Widget build(BuildContext context) {
-    final accentColorHex = context.select<SettingsService, String>((s) => s.accentColorHex);
-    final accentColor = Color(int.parse('FF$accentColorHex', radix: 16));
 
     final isHighlighted = _isFocused || _isHovered;
     final targetScale = _isPressed ? 0.92 : (isHighlighted ? 1.08 : 1.0);

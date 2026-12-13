@@ -80,6 +80,7 @@ final class CameraStreamer {
     }
 
     void start(Sink s) {
+        if (sink != null) stop(sink); // never leave an encoder or drain thread behind
         sink = s;
         running = true;
         open();

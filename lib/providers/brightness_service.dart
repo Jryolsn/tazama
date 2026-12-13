@@ -22,6 +22,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flauncher/channels.dart';
 
 // Time slot keys for storage
 const _brightnessEnabled = "brightness_scheduler_enabled";
@@ -75,7 +76,7 @@ extension TimeSlotExtension on TimeSlot {
 }
 
 class BrightnessService extends ChangeNotifier {
-  static const _platform = MethodChannel('me.efesser.flauncher/method');
+  static const _platform = MethodChannel(mainMethodChannelName);
   final SharedPreferences _sharedPreferences;
   Timer? _timer;
 
