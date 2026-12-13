@@ -1,7 +1,7 @@
 # BLD-07: adb-skripten: ingen kontrollsumma, fel APK-fallback, IP-adresser i kommentarer
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #49)
 > Allvarlighet: **low**
 > Område: Build/CI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

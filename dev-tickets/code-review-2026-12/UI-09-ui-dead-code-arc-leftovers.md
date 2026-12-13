@@ -1,7 +1,7 @@
 # UI-09: Död kod och Arc-rester i UI (AppCard-highlight, CachedBlurLayer, fasta inställningar)
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #49)
 > Allvarlighet: **low**
 > Område: Flutter-UI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

@@ -1,7 +1,7 @@
 # UI-08: Saknade mounted-kontroller och try/finally i asynkrona UI-flöden (skrivbord, AppCard, taskbar)
 
 > Skapad: 2026-12-10
-> Status: **TODO**
+> Status: **DONE** (PR #49)
 > Allvarlighet: **low**
 > Område: Flutter-UI
 > Källa: kodgranskning 2026-12-10, se `README.md` i den här mappen

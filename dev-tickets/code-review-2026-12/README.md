@@ -79,16 +79,16 @@ Tickets are written in Swedish per `../PROJECT.md`. Line references point at `a7
 
 | Done | ID | Title | Area |
 | --- | --- | --- | --- |
-| [ ] | [AND-09](AND-09-sma-fel-och-stadning-native.md) | Småfel och städning i native-koden (tillgänglighetstjänst, metodkanal, dialog) | TV-app native |
+| [x] | [AND-09](AND-09-sma-fel-och-stadning-native.md) | Småfel och städning i native-koden (tillgänglighetstjänst, metodkanal, dialog) | TV-app native |
 | [ ] | [BLD-06](BLD-06-bygg-konfiguration-abi-minify-och-sdk-nivaer.md) | Byggkonfiguration: onödiga ABI:er, osignerat fallback, död kod, SDK-nivåer | Build/CI |
-| [ ] | [BLD-07](BLD-07-adb-skript-saknar-verifiering-och-har-personuppgifter.md) | adb-skripten: ingen kontrollsumma, fel APK-fallback, IP-adresser i kommentarer | Build/CI |
-| [ ] | [BLD-08](BLD-08-arc-och-flauncher-rester-i-repot.md) | Arc/FLauncher-rester: pubspec, kanalnamn, tester, licensrubriker | Build/CI |
+| [x] | [BLD-07](BLD-07-adb-skript-saknar-verifiering-och-har-personuppgifter.md) | adb-skripten: ingen kontrollsumma, fel APK-fallback, IP-adresser i kommentarer | Build/CI |
+| [x] | [BLD-08](BLD-08-arc-och-flauncher-rester-i-repot.md) | Arc/FLauncher-rester: pubspec, kanalnamn, tester, licensrubriker | Build/CI |
 | [ ] | [CORE-07](CORE-07-databas-migreringar-och-arc-rester.md) | Småfel i kärnan – otestade DB-migreringar v6-v10, SQLite på huvudisolaten och Arc-rester | Flutter-kärna |
 | [x] | [HA-10](HA-10-url-and-error-handling-nits.md) | Småfel i URL-hantering och felvisning för Home Assistant | Home Assistant/mediapanel |
 | [x] | [LNK-06](LNK-06-servrarnas-livscykel-kantfall.md) | Livscykel-kantfall i Link-servrarna – läckt port/NSD-registrering, ingen omstart efter nätfel, fel socket stängs | Tazama Link |
 | [x] | [LNK-07](LNK-07-protocol-md-avviker-fran-koden.md) | PROTOCOL.md avviker från koden och en gammal scrcpy-kommentar ligger kvar i manifestet | Tazama Link |
-| [ ] | [UI-08](UI-08-async-mounted-robustness.md) | Saknade mounted-kontroller och try/finally i asynkrona UI-flöden (skrivbord, AppCard, taskbar) | Flutter-UI |
-| [ ] | [UI-09](UI-09-ui-dead-code-arc-leftovers.md) | Död kod och Arc-rester i UI (AppCard-highlight, CachedBlurLayer, fasta inställningar) | Flutter-UI |
+| [x] | [UI-08](UI-08-async-mounted-robustness.md) | Saknade mounted-kontroller och try/finally i asynkrona UI-flöden (skrivbord, AppCard, taskbar) | Flutter-UI |
+| [x] | [UI-09](UI-09-ui-dead-code-arc-leftovers.md) | Död kod och Arc-rester i UI (AppCard-highlight, CachedBlurLayer, fasta inställningar) | Flutter-UI |
 
 ## Overlaps and dependencies
 
