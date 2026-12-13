@@ -740,7 +740,7 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         pairing.addView(pairingStep("1. Get the phone app",
                 qrBitmap(appDownloadUrl(), 480),
                 "Scan with the phone's camera and install\nTazama Link. Or use Obtainium:\n"
-                        + "github.com/Jryolsn/tazama, filter \"camera\""));
+                        + "github.com/Jryolsn/tazama, release title filter \"^Tazama Link\""));
         pairing.addView(pairingStep("2. Pair",
                 qrBitmap(qrText(), 480),
                 "In Tazama Link tap \"Scan TV code\".\nOr tap \"Enter code instead\" and type\n"
@@ -832,16 +832,9 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         return col;
     }
 
-    /** The phone APK published in the same GitHub release as this TV build. */
+    /** Tazama Link has its own releases (title "Tazama Link ..."), released only when the phone app changes. */
     private String appDownloadUrl() {
-        String version = null;
-        try {
-            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) {
-        }
-        if (version == null || version.isEmpty()) return "https://github.com/Jryolsn/tazama/releases";
-        return "https://github.com/Jryolsn/tazama/releases/download/v" + version
-                + "/tazama-camera-" + version + "-arm64-v8a.apk";
+        return "https://github.com/Jryolsn/tazama/releases?q=Tazama+Link&expanded=true";
     }
 
     private void cycle(String key, String[] values, int dir) {

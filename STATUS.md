@@ -6,6 +6,11 @@ Project state at a glance. Work in progress is planned in `dev-tickets/` (map: `
 how to work in this repo: `AGENT.md`.
 
 ## Now
+- Releases and CI (2026-12-12, code review BLD-02/03/04/06, CORE-04/07): TV and Tazama Link get separate releases
+  (`v*` / `link-v*`), Link only when `camera-app/` changed. Every device needs Obtainium filters from
+  `docs/releases.md`. A `check` job (analyze + test) gates releases; publish is serialized, re-runnable and never
+  lets an older run become newest. DB migrations v1-v10 are now tested (fixed v1 upgrade crash), the database opens
+  in a background isolate.
 - Signing (2026-12-12): CI adds a private key (GitHub secrets) on top of the public sideload key via a v3 lineage,
   so devices update in place and then reject the old key. Owner runs `tools/signing/create-release-key.sh` once;
   rollout steps in `docs/signing.md`. Actions pinned by SHA, only `publish` has write access.
@@ -81,7 +86,9 @@ how to work in this repo: `AGENT.md`.
   Hold Back = quick panel (short Back unchanged). Customizable: order, names, side, width,
   hold Home opens dashboard, camera refresh. Not yet tested on a TV.
 - Migration on the test TV, then the main TV.
-- Point Obtainium at Jryolsn/tazama.
+- Point Obtainium at Jryolsn/tazama (filters: `docs/releases.md`).
+- Rewrite flauncher_test for the taskbar home: `test/flauncher_test.dart` is skipped since it drives the old
+  row/grid home.
 
 ## Known
 - Feature details and TV setup: README and `tools/tv/`.

@@ -1,16 +1,18 @@
 name: Build APK
 
-# Jryolsn fork: builds sideload APKs and publishes them as a GitHub release,
-# so Obtainium on the TVs and the phone can update:
-#   dev  -> pre-release  vX.Y.N-dev  (the test TV follows pre-releases)
-#   main -> release      vX.Y.N      (the main TV follows releases only)
+# Builds sideload APKs and publishes them as GitHub releases, so Obtainium on the TVs and the
+# phone can update. The TV app and Tazama Link (phone) get separate releases:
+#   TV:   tag vX.Y.N[-dev]       title "Tazama X.Y.N[-dev]"       asset tazama-tv-X.Y.N[-dev]-armeabi-v7a.apk
+#   Link: tag link-vX.Y.N[-dev]  title "Tazama Link X.Y.N[-dev]"  asset tazama-link-X.Y.N[-dev]-arm64-v8a.apk
+# dev -> pre-releases (test TV), main -> releases (main TV). An app is only released when its files
+# changed since its last release on that branch, so a TV-only change never bumps Link.
+# Obtainium filters per device and the version scheme: docs/releases.md.
+#
 # Gradle signs with the old public sideload key; .github/scripts/sign-rotated.sh then adds the private
 # Tazama key (GitHub secrets) through a v3 signing lineage, so installed devices update in place and
 # afterwards only accept the new key. See docs/signing.md.
 #
-# Feature branches only build the app they touch: camera-app/ is Tazama Link (phone),
-# everything else is the TV app. dev and main always build both, so every release carries
-# both APKs and Obtainium on either device always finds its file in the latest release.
+# Feature branches only build what they touch: camera-app/ is Tazama Link, the rest is the TV app.
 on:
   push:
     branches: ["**"]
@@ -43,6 +45,7 @@ jobs:
     outputs:
       tv: ${{ steps.changes.outputs.tv }}
       link: ${{ steps.changes.outputs.link }}
+      check: ${{ steps.changes.outputs.check }}
       name: ${{ steps.version.outputs.name }}
       code: ${{ steps.version.outputs.code }}
     steps:
@@ -55,25 +58,69 @@ jobs:
           suffix=""
           [ "$GITHUB_REF_NAME" = "main" ] || suffix="-dev"
           echo "name=${VERSION_BASE}.${GITHUB_RUN_NUMBER}${suffix}" >> "$GITHUB_OUTPUT"
-          # Above the upstream versionCode (4128) that earlier builds carried, so updates are never downgrades.
+          # versionCode = 5000 + run number, shared by dev, main, TV and Link. It must never go down:
+          # above the upstream 4128 that earlier builds carried, so updates are never downgrades.
           echo "code=$((5000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
       - name: Which apps changed
         id: changes
         run: |
-          if [ "$GITHUB_REF_NAME" = "dev" ] || [ "$GITHUB_REF_NAME" = "main" ] \
-            || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "tv=true" >> "$GITHUB_OUTPUT"; echo "link=true" >> "$GITHUB_OUTPUT"; exit 0
+          # $1 = changed file list. Prints "tv link check" flags.
+          classify() {
+            local files="$1" tv=false link=false check=false
+            grep -q -e '^\.github/scripts/sign-rotated\.sh$' -e '^android/app/sideload\.keystore$' <<< "$files" \
+              && { tv=true; link=true; }
+            grep -q '^camera-app/' <<< "$files" && link=true
+            [ -n "$(grep -v -e '^camera-app/' -e '\.md$' -e '^tools/' -e '^\.github/' -e '^test/' \
+              -e '^drift_schemas/' -e '^docs/' -e '^dev-tickets/' -e '^$' <<< "$files" || true)" ] && tv=true
+            grep -q -e '^lib/' -e '^test/' -e '^drift_schemas/' -e '^pubspec\.' \
+              -e '^analysis_options\.yaml$' <<< "$files" && check=true
+            echo "$tv $link $check"
+          }
+          out() { printf 'tv=%s\nlink=%s\ncheck=%s\n' "$1" "$2" "$3" >> "$GITHUB_OUTPUT"; }
+
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            out true true true; exit 0
           fi
-          # Everything the branch changed since it left dev.
+
+          if [ "$GITHUB_REF_NAME" = "dev" ] || [ "$GITHUB_REF_NAME" = "main" ]; then
+            suffix=""; [ "$GITHUB_REF_NAME" = "main" ] || suffix="-dev"
+            # Newest release tag of one app on this branch's channel ($1 = tag prefix).
+            last_tag() { git tag -l "${1}*" | { grep -E "^${1}[0-9]+(\.[0-9]+)*${suffix}\$" || true; } | sort -V | tail -1; }
+            flags() {
+              local tag; tag=$(last_tag "$1")
+              if [ -z "$tag" ]; then echo "No earlier $1 release: releasing." >&2; echo "true true true"; return; fi
+              echo "Changes since $tag:" >&2
+              git diff --name-only "$tag" HEAD | tee /dev/stderr | { files=$(cat); classify "$files"; }
+            }
+            read -r tv _ _ <<< "$(flags v)"
+            read -r _ link _ <<< "$(flags link-v)"
+            # Tests always gate a release.
+            out "$tv" "$link" true
+            exit 0
+          fi
+
+          # Feature branch: everything it changed since it left dev.
           files=$(git diff --name-only "$(git merge-base origin/dev HEAD)" HEAD)
           echo "$files"
-          tv=false; link=false
-          echo "$files" | grep -q -e '^\.github/workflows/build-apk\.yml$' -e '^\.github/scripts/sign-rotated\.sh$' \
-            && { tv=true; link=true; }
-          echo "$files" | grep -q -e '^camera-app/' -e '^android/app/sideload\.keystore$' && link=true
-          echo "$files" | grep -v '^camera-app/' | grep -qv -e '\.md$' -e '^tools/' -e '^\.github/' -e '^$' && tv=true
-          echo "tv=$tv" >> "$GITHUB_OUTPUT"
-          echo "link=$link" >> "$GITHUB_OUTPUT"
+          read -r tv link check <<< "$(classify "$files")"
+          # A workflow change builds and tests everything.
+          grep -q '^\.github/workflows/build-apk\.yml$' <<< "$files" && { tv=true; link=true; check=true; }
+          out "$tv" "$link" "$check"
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.check == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
 
   tv:
     needs: plan
@@ -103,7 +150,7 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/*armeabi-v7a*.apk "dist/tazama-${{ needs.plan.outputs.name }}-armeabi-v7a.apk"
+          cp build/app/outputs/flutter-apk/*armeabi-v7a*.apk "dist/tazama-tv-${{ needs.plan.outputs.name }}-armeabi-v7a.apk"
       - name: Sign with the Tazama key
         env:
           TAZAMA_KEYSTORE_B64: ${{ secrets.TAZAMA_KEYSTORE_B64 }}
@@ -128,8 +175,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.4
         with:
           gradle-version: "8.13"
-      # The phone half of Phone camera (camera-app/). Named arm64-v8a so Obtainium on the 32-bit TVs
-      # skips it and the 64-bit phone picks it.
+      # The phone half of Phone camera (camera-app/). No native code; named arm64-v8a so an unfiltered
+      # Obtainium on the 32-bit TVs would still skip it.
       - name: Build Tazama Link (phone app)
         working-directory: camera-app
         run: >
@@ -139,7 +186,7 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p dist
-          cp camera-app/app/build/outputs/apk/release/app-release.apk "dist/tazama-camera-${{ needs.plan.outputs.name }}-arm64-v8a.apk"
+          cp camera-app/app/build/outputs/apk/release/app-release.apk "dist/tazama-link-${{ needs.plan.outputs.name }}-arm64-v8a.apk"
       - name: Sign with the Tazama key
         env:
           TAZAMA_KEYSTORE_B64: ${{ secrets.TAZAMA_KEYSTORE_B64 }}
@@ -152,34 +199,70 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [plan, tv, link]
-    if: github.ref_name == 'main' || github.ref_name == 'dev'
+    needs: [plan, check, tv, link]
+    # Runs when at least one app was built and nothing failed; check and the app jobs may be skipped.
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure')
+      && (github.ref_name == 'main' || github.ref_name == 'dev')
+      && (needs.tv.result == 'success' || needs.link.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # One publish at a time across dev and main, so releases are created in run order.
+    concurrency:
+      group: publish-releases
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
-      - name: Publish release
+      - name: Publish releases
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.name }}
         run: |
-          prerelease=""
-          [ "$GITHUB_REF_NAME" = "main" ] || prerelease="--prerelease"
-          # tools/tv checks downloads against this.
-          (cd dist && sha256sum *.apk > SHA256SUMS)
-          gh release create "v$VERSION" dist/*.apk dist/SHA256SUMS $prerelease \
-            --target "$GITHUB_SHA" --title "Tazama $VERSION" \
-            --notes "$(git log -1 --format=%B "$GITHUB_SHA")"
-      - name: Keep only the 10 newest pre-releases
+          prerelease=()
+          [ "$GITHUB_REF_NAME" = "main" ] || prerelease=(--prerelease)
+          notes="$(git log -1 --format=%B "$GITHUB_SHA")"
+          tags=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
+
+          # $1 tag prefix, $2 title prefix, $3 asset glob.
+          publish() {
+            local prefix="$1" title="$2" apk newest matches
+            shopt -s nullglob
+            # shellcheck disable=SC2206 # $3 is a glob on purpose
+            matches=($3)
+            apk="${matches[0]:-}"
+            [ -n "$apk" ] || { echo "No $title APK in this run."; return 0; }
+            local tag="${prefix}${VERSION}"
+            # tools/tv checks downloads against this.
+            local sums; sums="$(mktemp -d)/SHA256SUMS"
+            (cd dist && sha256sum "${apk##*/}") > "$sums"
+            if grep -qx "$tag" <<< "$tags"; then
+              # Re-run of a run that already created it: replace the assets.
+              gh release upload "$tag" "$apk" "$sums" --clobber
+              return 0
+            fi
+            # A later run already published this app: never let an older build become the newest.
+            newest=$({ grep -E "^${prefix}[0-9]" <<< "$tags" || true; } | sed -E 's/^.*\.([0-9]+)(-dev)?$/\1/' | sort -n | tail -1)
+            if [ -n "$newest" ] && [ "$newest" -gt "$GITHUB_RUN_NUMBER" ]; then
+              echo "::notice::$title run $newest is already published; skipping run $GITHUB_RUN_NUMBER."
+              return 0
+            fi
+            gh release create "$tag" "$apk" "$sums" "${prerelease[@]}" \
+              --target "$GITHUB_SHA" --title "$title $VERSION" --notes "$notes"
+          }
+          publish v "Tazama" "dist/tazama-tv-*.apk"
+          publish link-v "Tazama Link" "dist/tazama-link-*.apk"
+      - name: Keep only the 10 newest pre-releases per app
         if: github.ref_name == 'dev'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release list --limit 100 --json tagName,isPrerelease \
-            --jq '[.[] | select(.isPrerelease)] | .[10:] | .[].tagName' |
-          while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done
+          releases=$(gh release list --limit 200 --json tagName,isPrerelease,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[] | select(.isPrerelease) | .tagName')
+          { { grep -E '^v[0-9]' <<< "$releases" || true; } | tail -n +11
+            { grep -E '^link-v[0-9]' <<< "$releases" || true; } | tail -n +11; } |
+          while read -r tag; do [ -n "$tag" ] && gh release delete "$tag" --yes --cleanup-tag; done

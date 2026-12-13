@@ -21,7 +21,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flauncher/providers/unsplash_slideshow.dart'
-    show pruneCache, newestCachedImage, slideshowMaxCachedFiles;
+    show pruneCache, slideshowMaxCachedFiles;
 import 'package:flauncher/providers/slideshow_download.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';

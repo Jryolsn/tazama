@@ -20,7 +20,7 @@ TAZAMA_HOME="$TAZAMA/com.omeda.arc.MainActivity"
 TAZAMA_A11Y="$TAZAMA/com.omeda.arc.ArcAccessibilityService"
 TAZAMA_REPO="Jryolsn/tazama"
 # The TV APK in a Tazama release (the other one is Tazama Link for the phone).
-TAZAMA_APK_PATTERN='^tazama-[0-9].*-armeabi-v7a\.apk$'
+TAZAMA_APK_PATTERN='^tazama-(tv-)?[0-9].*-armeabi-v7a\.apk$'
 CASTFIX="com.thayford.castfix"
 CASTFIX_REPO="thayford/castfix"
 STOCK_HOME="com.google.android.apps.tv.launcherx"

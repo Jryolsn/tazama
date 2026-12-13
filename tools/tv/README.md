@@ -4,7 +4,7 @@ Scripts that set up a Chromecast with Google TV the way ours is, over adb from a
 
 - **Debloat**: disable telemetry/ads/unused Google packages (`lists/disable.txt`) and remove unwanted apps
   (`lists/uninstall.txt`). `lists/never-touch.txt` is a safety list the scripts refuse to touch.
-- **Tazama as home screen**, installed from this repo's GitHub releases, with its overlay and accessibility
+- **Arc as home screen**, installed from this repo's GitHub releases, with its overlay and accessibility
   service switched on (Dim screen, quick panel on hold-Home / the YouTube button, app lock).
 - **Phone casting kept** with [Cast Fix](https://github.com/thayford/castfix): Google's home screen can
   only be turned off together with the setup wizard, which the Cast receiver needs at boot.
@@ -17,7 +17,7 @@ Scripts that set up a Chromecast with Google TV the way ours is, over adb from a
 
    ```sh
    TV_SERIAL=<serial from adb devices> tools/tv/setup-tv.sh          # all steps, asks before each
-   TV_SERIAL=<serial> tools/tv/setup-tv.sh --pre                     # same, Tazama from the newest pre-release
+   TV_SERIAL=<serial> tools/tv/setup-tv.sh --pre                     # same, Arc from the newest pre-release
    TV_SERIAL=<serial> tools/tv/setup-tv.sh 6                         # one step only
    TV_HOST=<ip> tools/tv/migrate-from-arc.sh [--pre]                # once: move a TV from the old Arc fork to Tazama
    ```
@@ -25,8 +25,8 @@ Scripts that set up a Chromecast with Google TV the way ours is, over adb from a
    Step 5 asks for the pairing port and code that the TV shows under
    Developer options > Wireless debugging > *Pair device with pairing code*.
 3. Updates: install [Obtainium](https://github.com/ImranR98/Obtainium) on the TV and add
-   `https://github.com/Jryolsn/tazama`. The test TV includes pre-releases (every `dev` build);
-   the main TV follows releases only (builds from `main`).
+   `https://github.com/Jryolsn/tazama` with the filters in [docs/releases.md](../../docs/releases.md).
+   The test TV includes pre-releases (every `dev` build); the main TV follows releases only (`main`).
 
 ## Undo
 
