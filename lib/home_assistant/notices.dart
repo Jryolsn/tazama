@@ -7,8 +7,9 @@ import 'package:flauncher/home_assistant/home_assistant_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flauncher/channels.dart';
 
-const _channel = MethodChannel('me.efesser.flauncher/method');
+const _channel = MethodChannel(mainMethodChannelName);
 
 /// Settings for notices shown in a corner of the TV when a Home Assistant sensor fires.
 class HaNoticeSettings extends ChangeNotifier {

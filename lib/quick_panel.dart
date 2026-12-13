@@ -33,8 +33,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flauncher/channels.dart';
 
-const _panelChannel = MethodChannel('arc/quick_panel');
+const _panelChannel = MethodChannel(quickPanelChannelName);
 
 /// Goes up by one each time the panel is shown, so it starts fresh (focus on the first row, current values).
 final _shown = ValueNotifier<int>(0);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Undoes setup-tv.sh: Google's home screen and setup wizard back on (Home and casting work as stock),
 # disabled packages enabled again, removed system apps reinstalled. Apps removed for good (Netflix, Prime...)
-# come back from the Play Store. Arc and Cast Fix stay installed; uninstall them by hand if wanted.
+# come back from the Play Store. Tazama and Cast Fix stay installed; uninstall them by hand if wanted.
 #
 #   TV_SERIAL=<serial> tools/tv/restore-tv.sh          # everything
 #   TV_SERIAL=<serial> tools/tv/restore-tv.sh home     # only the home screen

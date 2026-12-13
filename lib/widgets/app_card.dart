@@ -88,15 +88,14 @@ class AppCard extends StatefulWidget {
   State<AppCard> createState() => _AppCardState();
 }
 
-class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
+class _AppCardState extends State<AppCard> {
   bool _moving = false;
   bool _clicked = false;
   bool _isFocused = false;
   bool _isTraditionalHighlightMode = false;
-  bool _isHighlightAnimating = false;
-  bool _animationEnabled = false;
-  String? _accentColorHex;
-  Color _accentColor = const Color(0xFF000000);
+  // Appearance settings are fixed defaults now (see SettingsService).
+  static final Color _accentColor = Color(int.parse('FF$ACCENT_COLOR_WHITE', radix: 16));
+  static const double _borderThickness = FOCUS_BORDER_DEFAULT;
   DateTime? _lastMoveAt;
   DateTime? _lastEnsureVisibleAt;
   late FocusNode _focusNode;
@@ -104,17 +103,12 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
   (AppImageType, ImageProvider)? _loadedImage;
   bool _imageLoadError = false;
 
-  late final AnimationController _animation;
-
-  late final CurvedAnimation _curvedAnimation;
   static const double _focusedScale = 1.04;
   static const Duration _focusAnimationDuration = Duration(milliseconds: 180);
 
   @override
   void initState() {
     super.initState();
-    _animation = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
-    _curvedAnimation = CurvedAnimation(parent: _animation, curve: Curves.easeInOut);
     _focusNode = FocusNode();
     _isTraditionalHighlightMode = FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
 
@@ -123,6 +117,7 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
 
     // Check if we need to restore focus/reorder mode after a move
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final appsService = Provider.of<AppsService>(context, listen: false);
       if (appsService.pendingReorderFocusPackage == widget.application.packageName &&
           appsService.pendingReorderFocusCategoryId == widget.category.id) {
@@ -152,6 +147,7 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
 
     // Check for pending focus on update as well
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final appsService = Provider.of<AppsService>(context, listen: false);
       if (appsService.pendingReorderFocusPackage == widget.application.packageName &&
           appsService.pendingReorderFocusCategoryId == widget.category.id) {
@@ -170,8 +166,6 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     FocusManager.instance.removeHighlightModeListener(_focusHighlightModeChanged);
-    _curvedAnimation.dispose();
-    _animation.dispose();
     _focusNode.dispose();
 
     super.dispose();
@@ -180,19 +174,6 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final bool showAppNames = context.select<SettingsService, bool>((s) => s.showAppNamesFor(widget.category.id));
-    final (bool animationEnabled, String accentColorHex, bool showFocusBorders, double borderThickness) = context.select<SettingsService, (bool, String, bool, double)>(
-      (s) => (s.appHighlightAnimationEnabled, s.accentColorHex, s.showFocusBorders, s.focusBorderThickness),
-    );
-    if (accentColorHex != _accentColorHex) {
-      _accentColorHex = accentColorHex;
-      _accentColor = Color(int.parse('FF$accentColorHex', radix: 16));
-    }
-    if (animationEnabled != _animationEnabled) {
-      _animationEnabled = animationEnabled;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _updateHighlightAnimation();
-      });
-    }
     final appImageWidget = _appImage();
     final bool shouldHighlight = _shouldHighlight();
 
@@ -268,33 +249,16 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
                               ],
                             ),
                           ),
-                          if ((shouldHighlight && showFocusBorders) || _moving)
-                            if (animationEnabled && !_moving)
-                              IgnorePointer(
-                                child: RepaintBoundary(
-                                  child: AnimatedBuilder(
-                                    animation: _curvedAnimation,
-                                    builder: (context, _) {
-                                      final alpha = 0.65 + (_animation.value * 0.35);
-                                      return _HighlightOutline(
-                                        accentColor: _accentColor,
-                                        alpha: alpha,
-                                        strokeWidth: borderThickness,
-                                      );
-                                    },
-                                  ),
-                                ),
-                              )
-                            else
-                              IgnorePointer(
-                                child: RepaintBoundary(
-                                  child: _HighlightOutline(
-                                    accentColor: _accentColor,
-                                    isMoving: _moving,
-                                    strokeWidth: borderThickness,
-                                  ),
+                          if (shouldHighlight || _moving)
+                            IgnorePointer(
+                              child: RepaintBoundary(
+                                child: _HighlightOutline(
+                                  accentColor: _accentColor,
+                                  isMoving: _moving,
+                                  strokeWidth: _borderThickness,
                                 ),
                               ),
+                            ),
                         ],
                       ),
                     ),
@@ -311,22 +275,23 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
   }
 
   Future<void> _loadAppImage(AppsService service) async {
+    final package = widget.application.packageName;
+    // A newer load for another package may have started meanwhile; let it win.
+    bool stale() => !mounted || widget.application.packageName != package;
     try {
-      Uint8List bytes = Uint8List(0);
-
-      bytes = await service.getAppBanner(widget.application.packageName);
+      Uint8List bytes = await service.getAppBanner(package);
       AppImageType type = AppImageType.Banner;
       if (bytes.isEmpty) {
         type = AppImageType.Icon;
-        bytes = await service.getAppIcon(widget.application.packageName);
+        bytes = await service.getAppIcon(package);
       }
-      if (mounted) {
+      if (!stale()) {
         setState(() {
           _loadedImage = (type, ResizeImage(MemoryImage(bytes), width: 480));
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (!stale()) {
         setState(() => _imageLoadError = true);
       }
     }
@@ -408,7 +373,6 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
     setState(() {
       _isTraditionalHighlightMode = nextMode;
     });
-    _updateHighlightAnimation();
   }
 
   bool _shouldHighlight() {
@@ -421,7 +385,6 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
         _isFocused = focused;
       });
     }
-    _updateHighlightAnimation();
 
     if (!focused) {
       return;
@@ -446,22 +409,6 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
       );
     }
     widget.onFocused?.call();
-  }
-
-  void _updateHighlightAnimation() {
-    _setHighlightAnimation(_shouldHighlight() && _animationEnabled);
-  }
-
-  void _setHighlightAnimation(bool shouldAnimate) {
-    if (_isHighlightAnimating == shouldAnimate) {
-      return;
-    }
-    _isHighlightAnimating = shouldAnimate;
-    if (shouldAnimate) {
-      _animation.repeat(reverse: true);
-    } else {
-      _animation.stop();
-    }
   }
 
   void _ensureVisibleIfNeeded(BuildContext context, {required double alignment, bool onlyWhenNearBottom = false}) {
@@ -628,7 +575,7 @@ class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
       context: context,
       builder: (context) => ApplicationInfoPanel(category: widget.category, application: widget.application),
     );
-    if (result == ApplicationInfoPanelResult.reorderApp) {
+    if (result == ApplicationInfoPanelResult.reorderApp && mounted) {
       setState(() => _moving = true);
     }
   }
@@ -653,13 +600,11 @@ class _AppNameLabel extends StatelessWidget {
 
 class _HighlightOutline extends StatelessWidget {
   final Color accentColor;
-  final double alpha;
   final bool isMoving;
   final double strokeWidth;
 
   const _HighlightOutline({
     required this.accentColor,
-    this.alpha = 1.0,
     this.isMoving = false,
     this.strokeWidth = 1.5,
   });
@@ -671,7 +616,6 @@ class _HighlightOutline extends StatelessWidget {
         radius: Nebula.cardRadius,
         strokeWidth: isMoving ? max(2.0, strokeWidth + 0.5) : strokeWidth,
         accentColor: accentColor,
-        alpha: alpha,
         isMoving: isMoving,
       ),
       child: const SizedBox.expand(),

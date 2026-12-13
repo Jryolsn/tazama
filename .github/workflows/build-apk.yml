@@ -170,7 +170,9 @@ jobs:
         run: |
           prerelease=""
           [ "$GITHUB_REF_NAME" = "main" ] || prerelease="--prerelease"
-          gh release create "v$VERSION" dist/*.apk $prerelease \
+          # tools/tv checks downloads against this.
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+          gh release create "v$VERSION" dist/*.apk dist/SHA256SUMS $prerelease \
             --target "$GITHUB_SHA" --title "Tazama $VERSION" \
             --notes "$(git log -1 --format=%B "$GITHUB_SHA")"
       - name: Keep only the 10 newest pre-releases

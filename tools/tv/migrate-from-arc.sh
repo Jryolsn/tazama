@@ -2,8 +2,8 @@
 # One-time move from the old Arc fork (com.jryolsn.arc) to Tazama (com.jryolsn.tazama).
 # The new application id makes Tazama a separate app: settings, PIN and categories start fresh.
 #
-#   TV_HOST=192.168.1.163 tools/tv/migrate-from-arc.sh          # stable release
-#   TV_HOST=192.168.1.163 tools/tv/migrate-from-arc.sh --pre    # newest pre-release (test TV)
+#   TV_HOST=<ip> tools/tv/migrate-from-arc.sh          # stable release
+#   TV_HOST=<ip> tools/tv/migrate-from-arc.sh --pre    # newest pre-release (test TV)
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 OLD="com.jryolsn.arc"
@@ -19,8 +19,8 @@ TV_HOST="${TV_HOST:-}" TV_SERIAL="${TV_SERIAL:-}" "$TOOLS/setup-tv.sh" 4 "$@"
 
 # Home must point at Tazama before Arc goes, or the TV is left without a home screen.
 if [[ "$was_home" == true ]]; then
-    tv am start -n "$ARC_HOME" >/dev/null
-    tv cmd package set-home-activity --user 0 "$ARC_HOME"
+    tv am start -n "$TAZAMA_HOME" >/dev/null
+    tv cmd package set-home-activity --user 0 "$TAZAMA_HOME"
 fi
 echo "  Home: $(home_activity)"
 
@@ -34,5 +34,5 @@ if has_package "$OLD"; then
     fi
 fi
 echo
-echo "Done. In Obtainium: remove Arc and add https://github.com/$ARC_REPO (test TV: include pre-releases)."
+echo "Done. In Obtainium: remove Arc and add https://github.com/$TAZAMA_REPO (test TV: include pre-releases)."
 echo "Set up PIN, app lock and categories again in Tazama's settings."

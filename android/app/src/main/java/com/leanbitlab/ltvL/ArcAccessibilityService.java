@@ -119,6 +119,13 @@ public class ArcAccessibilityService extends AccessibilityService {
 
     private View noticeView;
     private final Runnable hideNotice = this::removeNotice;
+    /** Cached so onKeyEvent, which sees every key in the system, doesn't read prefs each time. */
+    private int quickKey = KeyEvent.KEYCODE_UNKNOWN;
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener = (sp, key) -> {
+        if (key == null || KEY_QUICK_KEY.equals(key)) {
+            quickKey = (int) sp.getLong(KEY_QUICK_KEY, KeyEvent.KEYCODE_UNKNOWN);
+        }
+    };
 
     private void displayNotice(String title, String message, byte[] icon, int seconds, String corner) {
         removeNotice();
@@ -135,7 +142,7 @@ public class ArcAccessibilityService extends AccessibilityService {
         card.setPadding(Math.round(8 * dp), Math.round(8 * dp), Math.round(14 * dp), Math.round(8 * dp));
         card.setElevation(8 * dp);
 
-        android.graphics.Bitmap bitmap = icon == null ? null : android.graphics.BitmapFactory.decodeByteArray(icon, 0, icon.length);
+        android.graphics.Bitmap bitmap = decodeIcon(icon, Math.round(30 * dp));
         if (bitmap != null) {
             android.widget.ImageView image = new android.widget.ImageView(this);
             image.setImageBitmap(bitmap);
@@ -195,6 +202,21 @@ public class ArcAccessibilityService extends AccessibilityService {
         handler.postDelayed(hideNotice, Math.max(2, seconds) * 1000L);
     }
 
+    /** Decodes the notice icon at roughly the size it is shown, so a large image doesn't waste memory. */
+    private static android.graphics.Bitmap decodeIcon(byte[] icon, int size) {
+        if (icon == null || icon.length == 0) return null;
+        android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(icon, 0, icon.length, options);
+        int sample = 1;
+        while (options.outWidth / (sample * 2) >= size && options.outHeight / (sample * 2) >= size) {
+            sample *= 2;
+        }
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = sample;
+        return android.graphics.BitmapFactory.decodeByteArray(icon, 0, icon.length, options);
+    }
+
     private void removeNotice() {
         handler.removeCallbacks(hideNotice);
         if (noticeView != null) {
@@ -232,6 +254,8 @@ public class ArcAccessibilityService extends AccessibilityService {
         } else {
             registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
         }
+        quickKey = (int) prefs(this).getLong(KEY_QUICK_KEY, KeyEvent.KEYCODE_UNKNOWN);
+        prefs(this).registerOnSharedPreferenceChangeListener(prefsListener);
         handler.postDelayed(recheck, RECHECK_MS);
         VpnGuard.start(this);
         VpnGuard.addListener(vpnListener);
@@ -242,7 +266,9 @@ public class ArcAccessibilityService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
-        handler.removeCallbacks(recheck);
+        // Drops recheck, long presses, the stock-home check, notice timeout and the warm-up.
+        handler.removeCallbacksAndMessages(null);
+        prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener);
         VpnGuard.removeListener(vpnListener);
         VpnGuard.removeRangesListener(vpnRangesListener);
         hideVpnToast();
@@ -252,6 +278,7 @@ public class ArcAccessibilityService extends AccessibilityService {
             // not registered
         }
         removeDim();
+        removeNotice();
         hidePanel();
         instance = null;
         return super.onUnbind(intent);
@@ -433,7 +460,11 @@ public class ArcAccessibilityService extends AccessibilityService {
 
     private void removeDim() {
         if (dimView != null) {
-            getSystemService(WindowManager.class).removeView(dimView);
+            try {
+                getSystemService(WindowManager.class).removeView(dimView);
+            } catch (IllegalArgumentException ignored) {
+                // already gone
+            }
             dimView = null;
         }
     }
@@ -444,7 +475,6 @@ public class ArcAccessibilityService extends AccessibilityService {
     protected boolean onKeyEvent(KeyEvent event) {
         if (event.getKeyCode() == KeyEvent.KEYCODE_HOME) return onHomeKey(event);
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return onBackKey(event);
-        int quickKey = (int) prefs(this).getLong(KEY_QUICK_KEY, KeyEvent.KEYCODE_UNKNOWN);
         boolean isQuickKey = event.getKeyCode() == quickKey
                 || (quickKey == KeyEvent.KEYCODE_UNKNOWN && isDefaultQuickKey(event.getKeyCode()));
         if (!isQuickKey) return false;

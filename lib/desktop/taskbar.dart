@@ -83,6 +83,7 @@ class _TaskbarState extends State<Taskbar> {
   Future<void> _switchCategory(List<Category> categories, int index) async {
     final column = _gearNode.hasFocus ? -1 : _focusedIndex;
     await context.read<SettingsService>().setTaskbarCategoryId(categories[index].id);
+    if (!mounted) return;
     _showLabel();
     if (column < 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {

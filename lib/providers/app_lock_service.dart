@@ -10,6 +10,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flauncher/channels.dart';
 
 /// How long an app stays open after its PIN was entered.
 class RelockOption {
@@ -27,7 +28,7 @@ const relockOptions = [
 ];
 
 class AppLockService extends ChangeNotifier {
-  static const _channel = MethodChannel('me.efesser.flauncher/method');
+  static const _channel = MethodChannel(mainMethodChannelName);
 
   Set<String> _locked = {};
   bool _hasPin = false;
