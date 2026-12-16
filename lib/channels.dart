@@ -9,6 +9,7 @@ const String mainMethodChannelName = 'me.efesser.flauncher/method';
 const String appsEventChannelName = 'me.efesser.flauncher/event_apps';
 const String networkEventChannelName = 'me.efesser.flauncher/event_network';
 const String vpnEventChannelName = 'me.efesser.flauncher/event_vpn';
+const String phoneLiveEventChannelName = 'com.jryolsn.tazama/phone_live';
 const String quickPanelChannelName = 'arc/quick_panel';
 
 const MethodChannel mainMethodChannel = MethodChannel(mainMethodChannelName);

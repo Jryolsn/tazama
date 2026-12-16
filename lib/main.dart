@@ -21,6 +21,7 @@ import 'package:flauncher/providers/app_lock_service.dart';
 import 'package:flauncher/media_panel/media_panel_service.dart';
 import 'package:flauncher/home_assistant/home_assistant_service.dart';
 import 'package:flauncher/home_assistant/notices.dart';
+import 'package:flauncher/providers/phone_live_service.dart';
 import 'package:flauncher/providers/vpn_guard_service.dart';
 import 'dart:async';
 
@@ -70,6 +71,7 @@ Future<void> main() async {
         ChangeNotifierProvider(create: (_) => DesktopService(sharedPreferences)),
         ChangeNotifierProvider(create: (_) => HaNoticeSettings(sharedPreferences)),
         ChangeNotifierProvider(create: (_) => VpnGuardService(), lazy: false),
+        ChangeNotifierProvider(create: (_) => PhoneLiveService()),
         ChangeNotifierProvider(
             create: (_) => BrightnessService(sharedPreferences),
             lazy: false

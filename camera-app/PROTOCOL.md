@@ -1,7 +1,9 @@
 # Phone camera protocol (v2)
 
 Phone (Tazama Link) listens on TCP, normally port 47800, and advertises `_tazamacam._tcp` with TXT `id` = phone id
-and, while a typed pairing code is waiting, `pair=1`. If 47800 is taken the phone uses another port, so the TV
+and, while a typed pairing code is waiting, `pair=1`. TXT `live` is `screen` while the phone casts (also while a cast
+waits for the phone to be unlocked) and `camera` while it shows the camera, kept for 10 minutes after the TV leaves;
+the Tazama home screen shows a shortcut back to Phone camera while a paired phone is live. If 47800 is taken the phone uses another port, so the TV
 takes the port from mDNS (it remembers the last one only as a fallback). The TV (Tazama `PhoneCameraActivity`)
 connects. Big-endian, strings are Java `writeUTF`.
 

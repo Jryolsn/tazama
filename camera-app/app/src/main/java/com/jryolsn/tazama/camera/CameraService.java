@@ -87,6 +87,14 @@ public class CameraService extends Service {
     static volatile boolean tvConnected;
     /** What the TV is showing now: "" (nothing asked), "camera", "screen" or "paused". */
     static volatile String source = "";
+    /**
+     * What the phone is showing a TV, kept while the TV is away so it can offer to go back ("screen" while a
+     * cast is on, "camera" until the camera has had no TV for CAMERA_LIVE_MS, else ""). Advertised as TXT live.
+     */
+    static volatile String live = "";
+    private static final long CAMERA_LIVE_MS = 10 * 60 * 1000L;
+    /** CastPromptActivity opened since the last unlock. */
+    static volatile boolean promptShown;
     /** Outcome of a code pairing for the app to show once ("" when none). */
     static volatile String pairingNotice = "";
 
@@ -96,6 +104,8 @@ public class CameraService extends Service {
     private NsdManager nsd;
     private NsdManager.RegistrationListener registration;
     private boolean advertisedPairing;
+    private String advertisedLive = "";
+    private final Runnable cameraLiveExpiry = this::expireCameraLive;
     private boolean castForeground; // main thread
     private ThreadPoolExecutor handshakes;
     private ScheduledExecutorService deadlines;
@@ -226,6 +236,7 @@ public class CameraService extends Service {
         paused = false;
         casting = false;
         resumeCastPending = false;
+        live = "";
         tvConnected = false;
         source = "";
         Connection c = current;
@@ -365,7 +376,8 @@ public class CameraService extends Service {
         main.removeCallbacks(nsdExpiry);
         // Stop advertising once the code expires.
         if (pairing) main.postDelayed(nsdExpiry, PairingStore.CODE_VALID_MS + 1000);
-        if (registration != null && pairing == advertisedPairing) return;
+        String nowLive = live;
+        if (registration != null && pairing == advertisedPairing && nowLive.equals(advertisedLive)) return;
         if (registration != null) {
             try {
                 nsd.unregisterService(registration);
@@ -374,16 +386,28 @@ public class CameraService extends Service {
             registration = null;
         }
         advertisedPairing = pairing;
-        registerNsd(srv.getLocalPort(), pairing);
+        advertisedLive = nowLive;
+        registerNsd(srv.getLocalPort(), pairing, nowLive);
     }
 
-    private void registerNsd(int port, boolean pairing) {
+    private void expireCameraLive() {
+        if ("camera".equals(live) && current == null) setLive("");
+    }
+
+    private void setLive(String value) {
+        if (value.equals(live)) return;
+        live = value;
+        main.post(this::updateNsd);
+    }
+
+    private void registerNsd(int port, boolean pairing, String liveNow) {
         NsdServiceInfo info = new NsdServiceInfo();
         info.setServiceName("Tazama Camera " + Build.MODEL);
         info.setServiceType(Protocol.SERVICE_TYPE);
         info.setPort(port);
         info.setAttribute("id", store.phoneId());
         if (pairing) info.setAttribute("pair", "1");
+        if (!liveNow.isEmpty()) info.setAttribute("live", liveNow);
         nsd = getSystemService(NsdManager.class);
         registration = new NsdManager.RegistrationListener() {
             @Override
@@ -545,6 +569,7 @@ public class CameraService extends Service {
             }
             wakeLock.acquire(6 * 60 * 60 * 1000L);
             wifiLock.acquire();
+            main.removeCallbacks(cameraLiveExpiry);
             tvConnected = true;
             setStatus("Connected to " + c.tvName);
 
@@ -590,6 +615,8 @@ public class CameraService extends Service {
                     wantStream = false;
                 });
                 releaseLocks();
+                // The camera stops without a TV; keep offering it on the TV for a while.
+                main.postDelayed(cameraLiveExpiry, CAMERA_LIVE_MS);
                 if (running) setStatus("Ready for the TV");
             }
         }
@@ -625,15 +652,18 @@ public class CameraService extends Service {
         }
         if (paused) {
             source = "paused";
+            setLive("");
             c.source("paused");
             setStatus("Paused. The TV shows a still screen.");
         } else if (casting && screen != null) {
             source = "screen";
+            setLive("screen");
             c.source("screen");
             screen.start(c);
             setStatus("Casting the screen to " + c.tvName);
         } else {
             source = "camera";
+            setLive("camera");
             c.source("camera");
             streamer.start(c);
             setStatus("Streaming to " + c.tvName);
@@ -715,6 +745,7 @@ public class CameraService extends Service {
         if (screen != null) screen.release();
         screen = null;
         paused = true;
+        setLive("");
         applySource();
         dropProjectionType();
         setStatus(tvConnected ? "Casting stopped" : "Ready for the TV");
@@ -727,6 +758,7 @@ public class CameraService extends Service {
     private void pauseForLock() {
         endCast();
         resumeCastPending = true;
+        setLive("screen"); // the TV can still offer to go back while the cast waits for the unlock
         Connection c = current;
         if (c != null) c.error("The phone is locked. Unlock it to continue casting.");
         setStatus("Casting paused while the phone is locked");
@@ -736,6 +768,7 @@ public class CameraService extends Service {
     private void declineResume() {
         if (!resumeCastPending) return;
         resumeCastPending = false;
+        setLive("");
         applySource();
         setStatus(tvConnected ? "Casting stopped" : "Ready for the TV");
     }
@@ -767,12 +800,20 @@ public class CameraService extends Service {
                 .setTimeoutAfter(10 * 60 * 1000L)
                 .build();
         getSystemService(NotificationManager.class).notify(RESUME_NOTIFICATION, n);
-        if (Settings.canDrawOverlays(this)) {
-            try {
-                startActivity(prompt);
-            } catch (RuntimeException e) {
-                Log.w(TAG, "cannot open the cast dialog", e);
-            }
+        if (!Settings.canDrawOverlays(this)) return;
+        promptShown = false;
+        // Right after USER_PRESENT the lock screen may still be closing, and Android refuses a cast while it
+        // shows, so open the dialog a moment later and try once more if it did not appear.
+        main.postDelayed(() -> openPrompt(prompt), 700);
+        main.postDelayed(() -> openPrompt(prompt), 3000);
+    }
+
+    private void openPrompt(Intent prompt) {
+        if (!resumeCastPending || promptShown || !running) return;
+        try {
+            startActivity(prompt);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "cannot open the cast dialog", e);
         }
     }
 
