@@ -213,6 +213,7 @@ public class LinkWakeService extends Service {
             out.write(nonce);
             out.flush();
             String phoneId = LinkCrypto.readShortUtf(in, LinkCrypto.MAX_ID);
+            String view = LinkCrypto.readShortUtf(in, 16);
             byte[] mac = new byte[32];
             in.readFully(mac);
 
@@ -221,23 +222,37 @@ public class LinkWakeService extends Service {
             boolean ok = false;
             if (tvId != null && new HashSet<>(p.getStringSet("phones", new HashSet<>())).contains(phoneId)) {
                 for (byte[] key : LinkKeys.keysFor(p, phoneId)) {
-                    ok |= MessageDigest.isEqual(mac, LinkCrypto.mac(key, LinkCrypto.WAKE, nonce, tvId, phoneId));
+                    ok |= MessageDigest.isEqual(mac, LinkCrypto.mac(key, LinkCrypto.WAKE, nonce, tvId, phoneId, view));
                 }
             }
             out.writeByte(ok ? 0 : 1);
             out.flush();
             if (!ok) return;
-            // Connect to the phone that asked, then open the view over whatever is on screen.
+            // Connect to the phone that asked, then open the view over whatever is on screen, or show the
+            // home screen's Phone widget when the phone asked for that and there is one.
             p.edit().putString("last_id", phoneId).apply();
             wakeScreen();
-            Intent open = new Intent(this, PhoneCameraActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            Intent open;
+            if ("home".equals(view) && hasPhoneWidget()) {
+                open = new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_SHOW_PHONE, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            } else {
+                open = new Intent(this, PhoneCameraActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            }
             startActivity(open);
         } catch (Exception e) {
             Log.i(TAG, "wake failed: " + e.getMessage());
         } finally {
             deadline.cancel(false);
         }
+    }
+
+    /** Whether a desktop page holds a Phone widget (DesktopService keeps the pages as JSON). */
+    private boolean hasPhoneWidget() {
+        String pages = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+                .getString("flutter.desktop_pages", "");
+        return pages != null && pages.contains("\"type\":\"phone\"");
     }
 
     /**

@@ -68,6 +68,7 @@ class DesktopState extends State<Desktop> {
     _service.editRequests.addListener(_onEditRequest);
     _homeChannel.setMethodCallHandler((call) async {
       if (call.method == 'home') goHome();
+      if (call.method == 'phone') showPhone();
     });
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
@@ -175,6 +176,18 @@ class DesktopState extends State<Desktop> {
     });
     if (hadFocus) _focusLater(_edgeTarget(home, left: true));
     _pollHomeAssistant();
+  }
+
+  /// A phone started casting: show the page with the Phone widget and focus it.
+  void showPhone() {
+    if (!mounted) return;
+    for (var i = 0; i < _pages.length; i++) {
+      final item = _pages[i].where((it) => it.type == DesktopWidgetType.phone).firstOrNull;
+      if (item == null) continue;
+      if (_editing) setState(() => _editing = false);
+      _goToPage(i, focusId: item.id);
+      return;
+    }
   }
 
   void _onEditRequest() {

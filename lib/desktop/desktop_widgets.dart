@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flauncher/desktop/desktop_service.dart';
+import 'package:flauncher/desktop/phone_preview.dart';
+import 'package:flauncher/flauncher_channel.dart';
+import 'package:flauncher/providers/phone_live_service.dart';
 import 'package:flauncher/home_assistant/home_assistant_service.dart';
 import 'package:flauncher/home_assistant/panel.dart';
 import 'package:flauncher/media_panel/media_panel_service.dart';
@@ -41,6 +44,7 @@ String desktopTypeName(DesktopWidgetType type) => switch (type) {
       DesktopWidgetType.homeAssistant => 'Home Assistant',
       DesktopWidgetType.app => 'App',
       DesktopWidgetType.watchNext => 'Continue watching',
+      DesktopWidgetType.phone => 'Phone',
     };
 
 IconData desktopTypeIcon(DesktopWidgetType type) => switch (type) {
@@ -49,6 +53,7 @@ IconData desktopTypeIcon(DesktopWidgetType type) => switch (type) {
       DesktopWidgetType.homeAssistant => Icons.home_rounded,
       DesktopWidgetType.app => Icons.apps_rounded,
       DesktopWidgetType.watchNext => Icons.play_circle_rounded,
+      DesktopWidgetType.phone => Icons.cast_connected_rounded,
     };
 
 /// Size a new widget of this type starts with.
@@ -58,6 +63,7 @@ IconData desktopTypeIcon(DesktopWidgetType type) => switch (type) {
       DesktopWidgetType.homeAssistant => (1, 1),
       DesktopWidgetType.app => (1, 1),
       DesktopWidgetType.watchNext => (2, 1),
+      DesktopWidgetType.phone => (2, 2),
     };
 
 App? _appOf(BuildContext context, String? packageName) =>
@@ -98,6 +104,9 @@ Future<void> activateDesktopItem(BuildContext context, DesktopItem item, HaState
       } else if (!watch.hasPermission) {
         await watch.requestPermission();
       }
+    case DesktopWidgetType.phone:
+      // Full screen takes the phone over; the small picture comes back when the home screen does.
+      await FLauncherChannel().openPhoneCamera();
   }
 }
 
@@ -119,6 +128,7 @@ class DesktopItemContent extends StatelessWidget {
         DesktopWidgetType.homeAssistant => _HaEntity(item: item, haStates: haStates),
         DesktopWidgetType.app => _AppShortcut(item: item),
         DesktopWidgetType.watchNext => const _WatchNext(),
+        DesktopWidgetType.phone => _Phone(live: live),
       };
 }
 
@@ -192,6 +202,35 @@ class _Camera extends StatelessWidget {
               : const ColoredBox(color: Colors.black26),
         ),
         Positioned(left: 12, bottom: 10, right: 12, child: _Label(card.name)),
+      ],
+    );
+  }
+}
+
+/// A paired phone's screen cast (Tazama Link), live while the launcher is shown. OK opens it full screen.
+class _Phone extends StatelessWidget {
+  final bool live;
+
+  const _Phone({required this.live});
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = context.watch<PhoneLiveService>();
+    if (!phone.live) {
+      return const DesktopPlaceholder(icon: Icons.cast_rounded, text: 'Cast your phone screen with Tazama Link');
+    }
+    final name = phone.phone.isEmpty ? 'Phone' : phone.phone;
+    if (phone.source != 'screen') {
+      return Stack(fit: StackFit.expand, children: [
+        const DesktopPlaceholder(icon: Icons.videocam_rounded, text: 'Phone camera. Press OK to open.'),
+        Positioned(left: 12, bottom: 10, right: 12, child: _Label(name)),
+      ]);
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        live ? const PhonePreview() : const ColoredBox(color: Colors.black26),
+        Positioned(left: 12, bottom: 10, right: 12, child: _Label(name)),
       ],
     );
   }

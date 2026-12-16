@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
     private Button battery;
     private Button overlay;
     private Button keepScreen;
+    private Button castView;
     private Button power;
     private String pendingTv;
     private boolean waking;
@@ -96,6 +97,13 @@ public class MainActivity extends Activity {
             refresh();
         });
         col.addView(keepScreen);
+        castView = button("", v -> {
+            android.content.SharedPreferences prefs = getSharedPreferences(CameraService.PREFS, MODE_PRIVATE);
+            prefs.edit().putBoolean(CameraService.PREF_CAST_FULL_SCREEN,
+                    !prefs.getBoolean(CameraService.PREF_CAST_FULL_SCREEN, false)).apply();
+            refresh();
+        });
+        col.addView(castView);
         power = button("Turn off", v -> togglePower());
         col.addView(power);
 
@@ -184,7 +192,9 @@ public class MainActivity extends Activity {
         // and waking a TV that is already on only brings the picture to the front.
         waking = !connected;
         refresh();
-        TvWaker.wake(this, store, tvId, (ok, msg) -> {
+        boolean full = !cast || getSharedPreferences(CameraService.PREFS, MODE_PRIVATE)
+                .getBoolean(CameraService.PREF_CAST_FULL_SCREEN, false);
+        TvWaker.wake(this, store, tvId, full, (ok, msg) -> {
             if (connected) {
                 refresh();
             } else if (ok) {
@@ -254,6 +264,7 @@ public class MainActivity extends Activity {
             actions.addView(button("Stop casting", v -> send(CameraService.ACTION_RESUME_DECLINED)));
         } else if (CameraService.casting) {
             show(connected ? "Casting your screen" : "Waking the TV…", tvNameLine(tvs));
+            actions.addView(button("Show full screen on the TV", v -> pickTv(this::fullScreenOnTv)));
             actions.addView(button("Stop casting", v -> send(CameraService.ACTION_STOP_CAST)));
             actions.addView(button("Show camera instead", v -> pickTv(tv -> showOnTv(tv, false))));
         } else if (connected && "camera".equals(source)) {
@@ -277,6 +288,9 @@ public class MainActivity extends Activity {
         battery.setVisibility(setUp && !pm.isIgnoringBatteryOptimizations(getPackageName()) ? View.VISIBLE : View.GONE);
         overlay.setVisibility(setUp && !Settings.canDrawOverlays(this) ? View.VISIBLE : View.GONE);
         keepScreen.setVisibility(setUp ? View.VISIBLE : View.GONE);
+        castView.setVisibility(setUp ? View.VISIBLE : View.GONE);
+        castView.setText("A cast opens on the TV in: " + (getSharedPreferences(CameraService.PREFS, MODE_PRIVATE)
+                .getBoolean(CameraService.PREF_CAST_FULL_SCREEN, false) ? "full screen" : "the Tazama Phone widget"));
         keepScreen.setText("Keep the screen on while casting: "
                 + (getSharedPreferences(CameraService.PREFS, MODE_PRIVATE)
                 .getBoolean(CameraService.PREF_KEEP_SCREEN_ON, true) ? "on" : "off"));
@@ -313,6 +327,13 @@ public class MainActivity extends Activity {
     private void send(String action) {
         startService(new Intent(this, CameraService.class).setAction(action));
         headline.postDelayed(this::refresh, 300);
+    }
+
+    /** Opens the cast full screen on the TV, whatever the setting says. */
+    private void fullScreenOnTv(String tvId) {
+        TvWaker.wake(this, store, tvId, true, (ok, msg) -> {
+            if (!ok) Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        });
     }
 
     private void askCast(String tvId) {
