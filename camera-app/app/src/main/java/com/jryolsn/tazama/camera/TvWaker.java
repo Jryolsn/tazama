@@ -36,6 +36,21 @@ final class TvWaker {
 
     /** Shows the picture full screen on the TV ([fullScreen]) or in Tazama's Phone widget. */
     static void wake(Context context, PairingStore store, String tvId, boolean fullScreen, Result result) {
+        deliver(context, store, tvId, fullScreen ? "full" : "home", result);
+    }
+
+    /**
+     * Tells every paired TV what the phone shows ("screen", "camera" or "" for nothing), sealed like a wake,
+     * so only they know. The TV neither wakes nor opens anything for it.
+     */
+    static void status(Context context, PairingStore store, String source) {
+        for (String[] tv : store.list()) {
+            deliver(context, store, tv[0], "status:" + source, (ok, msg) -> {
+            });
+        }
+    }
+
+    private static void deliver(Context context, PairingStore store, String tvId, String view, Result result) {
         Handler main = new Handler(Looper.getMainLooper());
         AtomicBoolean finished = new AtomicBoolean();
         NsdManager nsd = context.getSystemService(NsdManager.class);
@@ -50,7 +65,7 @@ final class TvWaker {
         };
         java.util.function.BiConsumer<String, Integer> attempt = (host, port) -> {
             if (finished.get()) return;
-            int r = send(store, tvId, host, port, fullScreen ? "full" : "home");
+            int r = send(store, tvId, host, port, view);
             if (r == OK) {
                 store.saveAddress(tvId, host + ":" + port);
                 end.accept(true, "Opening on the TV");
@@ -143,8 +158,8 @@ final class TvWaker {
             in.readFully(nonce);
             String phoneId = store.phoneId();
             out.writeUTF(phoneId);
-            out.writeUTF(view);
-            out.write(Protocol.mac(key, Protocol.WAKE, nonce, tvId, phoneId, view));
+            // Sealed, so the network sees neither the view nor whether the phone casts.
+            Protocol.writeBlob(out, SecureChannel.sealWake(key, nonce, tvId, phoneId, view));
             out.flush();
             return in.readUnsignedByte() == 0 ? OK : DENIED;
         } catch (Exception e) {

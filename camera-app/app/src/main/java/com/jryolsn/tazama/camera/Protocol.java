@@ -24,8 +24,8 @@ import javax.crypto.spec.SecretKeySpec;
 final class Protocol {
     static final int PORT = 47800;
     static final String SERVICE_TYPE = "_tazamacam._tcp";
-    static final byte[] MAGIC = {'T', 'Z', 'C', '2'};
-    static final byte[] WAKE_MAGIC = {'T', 'Z', 'W', '2'};
+    static final byte[] MAGIC = {'T', 'Z', 'C', '3'};
+    static final byte[] WAKE_MAGIC = {'T', 'Z', 'W', '3'};
 
     static final int MODE_AUTH = 1;
     static final int MODE_PAIR_CODE = 2;

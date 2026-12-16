@@ -19,7 +19,6 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.HashSet;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -213,21 +212,25 @@ public class LinkWakeService extends Service {
             out.write(nonce);
             out.flush();
             String phoneId = LinkCrypto.readShortUtf(in, LinkCrypto.MAX_ID);
-            String view = LinkCrypto.readShortUtf(in, 16);
-            byte[] mac = new byte[32];
-            in.readFully(mac);
+            byte[] sealed = LinkCrypto.readBlob(in, 64);
 
             SharedPreferences p = prefs();
             String tvId = p.getString("tv_id", null);
-            boolean ok = false;
+            String view = null;
             if (tvId != null && new HashSet<>(p.getStringSet("phones", new HashSet<>())).contains(phoneId)) {
                 for (byte[] key : LinkKeys.keysFor(p, phoneId)) {
-                    ok |= MessageDigest.isEqual(mac, LinkCrypto.mac(key, LinkCrypto.WAKE, nonce, tvId, phoneId, view));
+                    if (view == null) view = SecureChannel.openWake(key, nonce, tvId, phoneId, sealed);
                 }
             }
+            boolean ok = view != null;
             out.writeByte(ok ? 0 : 1);
             out.flush();
             if (!ok) return;
+            if (view.startsWith("status:")) {
+                // What the phone shows, for the home screen; no waking.
+                PhoneLiveStatus.set(phoneId, view.substring("status:".length()));
+                return;
+            }
             // Connect to the phone that asked, then open the view over whatever is on screen, or show the
             // home screen's Phone widget when the phone asked for that and there is one.
             p.edit().putString("last_id", phoneId).apply();
