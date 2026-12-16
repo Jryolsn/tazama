@@ -61,6 +61,8 @@ how to work in this repo: `AGENT.md`.
   consent for each cast. While casting, Link keeps the phone screen on (dimmed, setting) so the timeout does not lock
   it. A lock still pauses the cast: the TV stays connected and says why, and after unlock Link opens the cast dialog
   (with "Display over other apps") or posts a notification, one tap to continue. A cast always sends the wake.
+  A paired phone that is casting or showing its camera advertises TXT `live`; the home status bar then shows
+  "Phone casting" / "Phone camera", which opens Phone camera again (PhoneLiveWatcher, PhoneLiveService).
 - Split off from the Arc Launcher fork (Jryolsn/arclauncher) into this repository as **Tazama**.
 - New application id `com.jryolsn.tazama`: TVs need a one-time install of Tazama and removal of the old
   `com.jryolsn.arc` (settings, PIN, home and accessibility setup must be redone).

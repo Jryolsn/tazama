@@ -18,6 +18,7 @@ public class CastPromptActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CameraService.promptShown = true;
         getSystemService(NotificationManager.class).cancel(CameraService.RESUME_NOTIFICATION);
         if (savedInstanceState != null) return; // the dialog is already up
         if (!CameraService.running || !CameraService.resumeCastPending) {

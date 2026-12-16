@@ -8,9 +8,12 @@ import '../providers/settings_service.dart';
 import 'app_bar_focus_ring.dart';
 import 'date_time_widget.dart';
 import 'network_widget.dart';
+import 'phone_live_indicator.dart';
 import 'vpn_indicator.dart';
 import 'settings/vpn_guard_page.dart';
+import '../providers/phone_live_service.dart';
 import '../providers/vpn_guard_service.dart';
+import '../flauncher_channel.dart';
 import 'package:flauncher/nebula_theme.dart';
 
 class FocusAwareAppBar extends StatefulWidget implements PreferredSizeWidget
@@ -138,6 +141,20 @@ class FocusAwareAppBarState extends State<FocusAwareAppBar>
                         ),
                         semanticLabel: 'VPN',
                         child: const VpnIndicator(),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+              ),
+              // Phone casting or camera (Tazama Link): back to Phone camera after leaving it
+              Selector<PhoneLiveService, bool>(
+                selector: (_, phone) => phone.live,
+                builder: (context, show, _) => show
+                  ? Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: AppBarFocusRing(
+                        onPressed: () => FLauncherChannel().openPhoneCamera(),
+                        semanticLabel: 'Phone',
+                        child: const PhoneLiveIndicator(),
                       ),
                     )
                   : const SizedBox.shrink(),

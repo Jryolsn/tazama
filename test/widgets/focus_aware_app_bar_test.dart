@@ -1,4 +1,5 @@
 import 'package:flauncher/providers/launcher_state.dart';
+import 'package:flauncher/providers/phone_live_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/providers/vpn_guard_service.dart';
 import 'package:flauncher/widgets/focus_aware_app_bar.dart';
@@ -40,6 +41,7 @@ void main() {
           ChangeNotifierProvider<SettingsService>.value(value: settingsService),
           ChangeNotifierProvider<LauncherState>.value(value: launcherState),
           ChangeNotifierProvider<VpnGuardService>(create: (_) => VpnGuardService()),
+          ChangeNotifierProvider<PhoneLiveService>(create: (_) => PhoneLiveService(events: const Stream.empty())),
         ],
         child: MaterialApp(
           home: Scaffold(

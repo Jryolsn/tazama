@@ -74,6 +74,8 @@ public class MainActivity extends FlutterActivity {
     private final String APPS_EVENT_CHANNEL = "me.efesser.flauncher/event_apps";
     private final String NETWORK_EVENT_CHANNEL = "me.efesser.flauncher/event_network";
     private final String VPN_EVENT_CHANNEL = "me.efesser.flauncher/event_vpn";
+    private final String PHONE_LIVE_EVENT_CHANNEL = "com.jryolsn.tazama/phone_live";
+    private PhoneLiveWatcher phoneLive;
     private static final String PERMISSION_READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS";
     private static final int REQUEST_CODE_READ_TV_LISTINGS = 1001;
     private static final String COLUMN_ASPECT_RATIO = "aspect_ratio";
@@ -112,6 +114,18 @@ public class MainActivity extends FlutterActivity {
     protected void onCreate(android.os.Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         LinkWakeService.start(this);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (phoneLive != null) phoneLive.setStarted(true);
+    }
+
+    @Override
+    protected void onStop() {
+        if (phoneLive != null) phoneLive.setStarted(false);
+        super.onStop();
     }
 
     /** Open text prompt, closed with the activity so the window doesn't leak. */
@@ -320,6 +334,9 @@ public class MainActivity extends FlutterActivity {
 
         new EventChannel(messenger, NETWORK_EVENT_CHANNEL).setStreamHandler(
                 new NetworkEventStreamHandler(this));
+
+        phoneLive = new PhoneLiveWatcher(this);
+        new EventChannel(messenger, PHONE_LIVE_EVENT_CHANNEL).setStreamHandler(phoneLive);
 
         new EventChannel(messenger, VPN_EVENT_CHANNEL).setStreamHandler(new EventChannel.StreamHandler() {
             private VpnGuard.Listener listener;
