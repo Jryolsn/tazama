@@ -53,8 +53,6 @@ class DesktopState extends State<Desktop> {
   bool _live = true;
   /// A phone cast is playing, so Phone widgets show and can take focus.
   bool _phoneVisible = false;
-  /// A phone woke the TV to its widget: focus it once its picture plays.
-  bool _focusPhoneWhenVisible = false;
   final Map<String, FocusNode> _nodes = {};
   final HaStates _haStates = ValueNotifier(const {});
   final ValueNotifier<bool> _busy = ValueNotifier(false);
@@ -183,15 +181,19 @@ class DesktopState extends State<Desktop> {
     _pollHomeAssistant();
   }
 
-  /// A phone started casting: show the page with the Phone widget and focus it.
+  /// A phone started casting: show the page with the Phone widget. Focus stays put; the user moves there.
   void showPhone() {
     if (!mounted) return;
     for (var i = 0; i < _pages.length; i++) {
       final item = _pages[i].where((it) => it.type == DesktopWidgetType.phone).firstOrNull;
       if (item == null) continue;
       if (_editing) setState(() => _editing = false);
-      _goToPage(i, focusId: _phoneVisible ? item.id : null);
-      _focusPhoneWhenVisible = !_phoneVisible;
+      if (i != _page) {
+        setState(() {
+          _slide = i >= _page ? 1 : -1;
+          _page = i;
+        });
+      }
       return;
     }
   }
@@ -627,14 +629,7 @@ class DesktopState extends State<Desktop> {
     final service = context.watch<DesktopService>();
     final pages = service.pages;
     final phoneVisible = context.watch<PhoneLiveService?>()?.screenVisible ?? false;
-    if (phoneVisible != _phoneVisible) {
-      _phoneVisible = phoneVisible;
-      if (phoneVisible && _focusPhoneWhenVisible && !_editing && _page >= 0 && _page < pages.length) {
-        _focusPhoneWhenVisible = false;
-        final item = pages[_page].where((it) => it.type == DesktopWidgetType.phone).firstOrNull;
-        if (item != null) _focusLater(item.id);
-      }
-    }
+    _phoneVisible = phoneVisible;
     // Pages can be removed from outside (settings); keep the index valid for key handling too.
     _page = _editing ? _page.clamp(-1, pages.length) : _page.clamp(0, pages.length - 1);
     final page = _page;
