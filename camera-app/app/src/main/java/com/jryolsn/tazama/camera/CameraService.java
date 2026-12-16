@@ -105,9 +105,7 @@ public class CameraService extends Service {
     private NsdManager.RegistrationListener registration;
     private boolean advertisedPairing;
     private String advertisedLive = "";
-    private final Runnable cameraLiveExpiry = () -> {
-        if ("camera".equals(live) && current == null) setLive("");
-    };
+    private final Runnable cameraLiveExpiry = this::expireCameraLive;
     private boolean castForeground; // main thread
     private ThreadPoolExecutor handshakes;
     private ScheduledExecutorService deadlines;
@@ -390,6 +388,10 @@ public class CameraService extends Service {
         advertisedPairing = pairing;
         advertisedLive = nowLive;
         registerNsd(srv.getLocalPort(), pairing, nowLive);
+    }
+
+    private void expireCameraLive() {
+        if ("camera".equals(live) && current == null) setLive("");
     }
 
     private void setLive(String value) {
