@@ -75,6 +75,10 @@ Phone to TV (VIDEO at most 4 MiB, others at most 64 KiB):
 
 Closing the socket stops the camera.
 
+When the phone locks during a cast, Android stops the screen capture. The phone sends SOURCE `paused` and an ERROR
+that says the phone is locked, keeps the connection and casts again (SOURCE `screen`) once the user unlocks and
+allows a new cast.
+
 Keepalive: the TV pings every 3 seconds and drops the connection after 8 seconds without any message, so a
 paused phone (which sends nothing else) keeps its connection. Once a TV has pinged, the phone closes the
 connection after 10 seconds without a ping and frees the camera. A TV that never pings (older versions) is not

@@ -3,9 +3,14 @@ package com.jryolsn.tazama.camera;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.KeyguardManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
@@ -19,6 +24,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.OrientationEventListener;
 
@@ -57,6 +63,12 @@ public class CameraService extends Service {
     static final String ACTION_SHOW_CAMERA = "com.jryolsn.tazama.camera.SHOW_CAMERA";
     static final String ACTION_CAST = "com.jryolsn.tazama.camera.CAST";
     static final String ACTION_STOP_CAST = "com.jryolsn.tazama.camera.STOP_CAST";
+    /** The user said no to resuming a cast that the lock screen stopped. */
+    static final String ACTION_RESUME_DECLINED = "com.jryolsn.tazama.camera.RESUME_DECLINED";
+    static final int RESUME_NOTIFICATION = 2;
+    private static final String RESUME_CHANNEL = "resume";
+    static final String PREFS = "settings";
+    static final String PREF_KEEP_SCREEN_ON = "keep_screen_on";
     /** A pairing code was typed: advertise pair=1 so the TV tries the code with this phone. */
     static final String ACTION_PAIRING = "com.jryolsn.tazama.camera.PAIRING";
     /** Whole handshake must finish within this, however slowly the other side sends. */
@@ -70,6 +82,8 @@ public class CameraService extends Service {
     /** The user stopped the stream on the phone; the TV stays connected but gets nothing. */
     static volatile boolean paused;
     static volatile boolean casting;
+    /** Android stopped the cast because the phone locked; it is offered again once the phone is unlocked. */
+    static volatile boolean resumeCastPending;
     static volatile boolean tvConnected;
     /** What the TV is showing now: "" (nothing asked), "camera", "screen" or "paused". */
     static volatile String source = "";
@@ -96,6 +110,11 @@ public class CameraService extends Service {
     private volatile Connection current;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
+    /** Keeps the phone screen on (dimmed) while casting, so the screen timeout does not lock it and end the cast. */
+    private PowerManager.WakeLock screenLock;
+    private String castTvId;
+    private volatile long screenOffAt;
+    private BroadcastReceiver screenReceiver;
 
     @Override
     public void onCreate() {
@@ -107,6 +126,7 @@ public class CameraService extends Service {
             startForeground(1, notification("Ready for the TV"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
             paused = false;
             casting = false;
+            resumeCastPending = false;
         } catch (RuntimeException e) {
             // Not allowed (no camera permission, or started from the background).
             Log.w(TAG, "cannot start in foreground", e);
@@ -137,6 +157,26 @@ public class CameraService extends Service {
         wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "TazamaCamera:stream");
         wakeLock.setReferenceCounted(false);
         wifiLock.setReferenceCounted(false);
+        // Deprecated but still the only way for a service to keep the screen on.
+        screenLock = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE,
+                "TazamaCamera:cast");
+        screenLock.setReferenceCounted(false);
+
+        nm.createNotificationChannel(new NotificationChannel(RESUME_CHANNEL, "Continue casting",
+                NotificationManager.IMPORTANCE_HIGH));
+        screenReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                    screenOffAt = SystemClock.elapsedRealtime();
+                } else if (Intent.ACTION_USER_PRESENT.equals(intent.getAction()) && resumeCastPending) {
+                    offerResume();
+                }
+            }
+        };
+        IntentFilter screenEvents = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screenEvents.addAction(Intent.ACTION_USER_PRESENT);
+        registerReceiver(screenReceiver, screenEvents, Context.RECEIVER_NOT_EXPORTED);
 
         // Unauthenticated connections get at most two threads and a short queue; the rest are closed at once.
         handshakes = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(4),
@@ -165,9 +205,14 @@ public class CameraService extends Service {
             } else if (ACTION_SHOW_CAMERA.equals(action)) {
                 cameraHandler.post(this::showCamera);
             } else if (ACTION_CAST.equals(action)) {
-                startCast(intent.getIntExtra("code", 0), intent.getParcelableExtra("data", Intent.class));
+                String tv = intent.getStringExtra("tv");
+                if (tv != null) castTvId = tv;
+                startCast(intent.getIntExtra("code", 0), intent.getParcelableExtra("data", Intent.class),
+                        intent.getBooleanExtra("wake", false));
             } else if (ACTION_STOP_CAST.equals(action)) {
                 cameraHandler.post(this::endCast);
+            } else if (ACTION_RESUME_DECLINED.equals(action)) {
+                cameraHandler.post(this::declineResume);
             } else if (ACTION_PAIRING.equals(action)) {
                 updateNsd();
             }
@@ -180,12 +225,15 @@ public class CameraService extends Service {
         running = false;
         paused = false;
         casting = false;
+        resumeCastPending = false;
         tvConnected = false;
         source = "";
         Connection c = current;
         current = null;
         if (c != null) c.close();
         main.removeCallbacksAndMessages(null);
+        if (screenReceiver != null) unregisterReceiver(screenReceiver);
+        getSystemService(NotificationManager.class).cancel(RESUME_NOTIFICATION);
         unregisterNsd();
         if (handshakes != null) handshakes.shutdownNow();
         if (deadlines != null) deadlines.shutdownNow();
@@ -203,6 +251,7 @@ public class CameraService extends Service {
             cameraThread.quitSafely();
         }
         releaseLocks();
+        if (screenLock != null && screenLock.isHeld()) screenLock.release();
         setStatus("Off");
         super.onDestroy();
     }
@@ -591,12 +640,17 @@ public class CameraService extends Service {
         }
     }
 
-    private void startCast(int resultCode, Intent data) {
+    private void startCast(int resultCode, Intent data, boolean wakeTv) {
         if (data == null) return;
         try {
             // Must declare the projection type before the token is used.
-            startForeground(1, notification("Casting the screen"),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            try {
+                startForeground(1, notification("Casting the screen"),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            } catch (SecurityException e) {
+                // The camera type needs the app on screen, which it is not when the user shared another app.
+                startForeground(1, notification("Casting the screen"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            }
             castForeground = true;
             MediaProjection projection = getSystemService(MediaProjectionManager.class)
                     .getMediaProjection(resultCode, data);
@@ -605,17 +659,31 @@ public class CameraService extends Service {
                 projection.registerCallback(new MediaProjection.Callback() {
                     @Override
                     public void onStop() {
+                        // Read the lock state now; by the time the handler runs the user may have unlocked.
+                        boolean locked = phoneLocked();
                         cameraHandler.post(() -> {
-                            if (casting) endCast();
+                            if (!casting) return;
+                            if (locked) pauseForLock();
+                            else endCast();
                         });
                     }
                 }, cameraHandler);
                 screen = new ScreenStreamer(this, projection, cameraHandler);
                 casting = true;
+                resumeCastPending = false;
                 paused = false;
                 applySource();
                 setStatus(tvConnected ? "Casting the screen" : "Waking the TV…");
             });
+            main.post(() -> getSystemService(NotificationManager.class).cancel(RESUME_NOTIFICATION));
+            if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_KEEP_SCREEN_ON, true)) {
+                screenLock.acquire(6 * 60 * 60 * 1000L);
+            }
+            if (wakeTv && !tvConnected && castTvId != null) {
+                TvWaker.wake(this, store, castTvId, (ok, msg) -> {
+                    if (!ok && running && !tvConnected) setStatus(msg);
+                });
+            }
         } catch (RuntimeException e) {
             Log.w(TAG, "cannot start casting", e);
             setStatus("Could not start casting: " + e.getMessage());
@@ -625,6 +693,8 @@ public class CameraService extends Service {
     /** The user wants the camera on the TV: drop any cast and stream the camera. Camera thread. */
     private void showCamera() {
         casting = false;
+        resumeCastPending = false;
+        releaseScreenLock();
         Connection c = current;
         if (c != null && screen != null) screen.stop(c);
         if (screen != null) screen.release();
@@ -638,6 +708,8 @@ public class CameraService extends Service {
     /** Casting ended; the camera does not start by itself, the user restarts it. Camera thread. */
     private void endCast() {
         casting = false;
+        resumeCastPending = false;
+        releaseScreenLock();
         Connection c = current;
         if (c != null && screen != null) screen.stop(c);
         if (screen != null) screen.release();
@@ -646,6 +718,66 @@ public class CameraService extends Service {
         applySource();
         dropProjectionType();
         setStatus(tvConnected ? "Casting stopped" : "Ready for the TV");
+    }
+
+    /**
+     * Android stops a cast when the phone locks (Android 15 QPR1 and later). Keep the TV connected on a paused
+     * picture and offer the cast again once the phone is unlocked. Camera thread.
+     */
+    private void pauseForLock() {
+        endCast();
+        resumeCastPending = true;
+        Connection c = current;
+        if (c != null) c.error("The phone is locked. Unlock it to continue casting.");
+        setStatus("Casting paused while the phone is locked");
+    }
+
+    /** The user closed the resume dialog without casting. Camera thread. */
+    private void declineResume() {
+        if (!resumeCastPending) return;
+        resumeCastPending = false;
+        applySource();
+        setStatus(tvConnected ? "Casting stopped" : "Ready for the TV");
+    }
+
+    private boolean phoneLocked() {
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        PowerManager pm = getSystemService(PowerManager.class);
+        return km.isKeyguardLocked() || !pm.isInteractive()
+                || SystemClock.elapsedRealtime() - screenOffAt < 5000;
+    }
+
+    /**
+     * Phone unlocked after a paused cast: open the cast dialog right away when Android lets this app start a
+     * screen from the background (display over other apps), and always post a notification as the fallback.
+     * Main thread.
+     */
+    private void offerResume() {
+        Intent prompt = new Intent(this, CastPromptActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this, 3, prompt,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(this, RESUME_CHANNEL)
+                .setSmallIcon(android.R.drawable.presence_video_online)
+                .setContentTitle("Continue casting to the TV?")
+                .setContentText("The cast paused when the phone locked. Tap to continue.")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setTimeoutAfter(10 * 60 * 1000L)
+                .build();
+        getSystemService(NotificationManager.class).notify(RESUME_NOTIFICATION, n);
+        if (Settings.canDrawOverlays(this)) {
+            try {
+                startActivity(prompt);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "cannot open the cast dialog", e);
+            }
+        }
+    }
+
+    private void releaseScreenLock() {
+        if (screenLock != null && screenLock.isHeld()) screenLock.release();
     }
 
     /** Once the projection is released, declare only the camera type again. */

@@ -41,6 +41,8 @@ public class MainActivity extends Activity {
     private LinearLayout tvSection;
     private LinearLayout paired;
     private Button battery;
+    private Button overlay;
+    private Button keepScreen;
     private Button power;
     private String pendingTv;
     private boolean waking;
@@ -85,6 +87,15 @@ public class MainActivity extends Activity {
 
         battery = button("Allow running in the background", v -> askBattery());
         col.addView(battery);
+        overlay = button("Continue casting by itself after unlocking", v -> askOverlay());
+        col.addView(overlay);
+        keepScreen = button("", v -> {
+            android.content.SharedPreferences prefs = getSharedPreferences(CameraService.PREFS, MODE_PRIVATE);
+            prefs.edit().putBoolean(CameraService.PREF_KEEP_SCREEN_ON,
+                    !prefs.getBoolean(CameraService.PREF_KEEP_SCREEN_ON, true)).apply();
+            refresh();
+        });
+        col.addView(keepScreen);
         power = button("Turn off", v -> togglePower());
         col.addView(power);
 
@@ -164,14 +175,19 @@ public class MainActivity extends Activity {
         if (!cast) {
             startService(new Intent(this, CameraService.class).setAction(CameraService.ACTION_SHOW_CAMERA));
         }
-        if (CameraService.tvConnected) {
+        boolean connected = CameraService.tvConnected;
+        if (connected && !cast) {
             headline.postDelayed(this::refresh, 300);
             return;
         }
-        waking = true;
+        // A cast always wakes the TV: a TV that went to sleep can still look connected for a few seconds,
+        // and waking a TV that is already on only brings the picture to the front.
+        waking = !connected;
         refresh();
         TvWaker.wake(this, store, tvId, (ok, msg) -> {
-            if (ok) {
+            if (connected) {
+                refresh();
+            } else if (ok) {
                 // The TV connects back in a moment; keep saying so until it does.
                 headline.postDelayed(() -> {
                     waking = false;
@@ -190,7 +206,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_CAST && resultCode == RESULT_OK && data != null) {
             startService(new Intent(this, CameraService.class).setAction(CameraService.ACTION_CAST)
-                    .putExtra("code", resultCode).putExtra("data", data));
+                    .putExtra("code", resultCode).putExtra("data", data).putExtra("tv", pendingTv));
             headline.postDelayed(this::refresh, 500);
             if (pendingTv != null) showOnTv(pendingTv, true);
         }
@@ -232,6 +248,10 @@ public class MainActivity extends Activity {
             actions.addView(button("Turn on", v -> togglePower()));
         } else if (waking && !connected) {
             show("Waking the TV…", "The TV turns on and opens the picture by itself.");
+        } else if (CameraService.resumeCastPending) {
+            show("Casting paused", "Android stops a cast when the phone locks. The TV is waiting.");
+            actions.addView(button("Continue casting", v -> startActivity(new Intent(this, CastPromptActivity.class))));
+            actions.addView(button("Stop casting", v -> send(CameraService.ACTION_RESUME_DECLINED)));
         } else if (CameraService.casting) {
             show(connected ? "Casting your screen" : "Waking the TV…", tvNameLine(tvs));
             actions.addView(button("Stop casting", v -> send(CameraService.ACTION_STOP_CAST)));
@@ -255,6 +275,11 @@ public class MainActivity extends Activity {
         power.setVisibility(setUp && running ? View.VISIBLE : View.GONE);
         PowerManager pm = getSystemService(PowerManager.class);
         battery.setVisibility(setUp && !pm.isIgnoringBatteryOptimizations(getPackageName()) ? View.VISIBLE : View.GONE);
+        overlay.setVisibility(setUp && !Settings.canDrawOverlays(this) ? View.VISIBLE : View.GONE);
+        keepScreen.setVisibility(setUp ? View.VISIBLE : View.GONE);
+        keepScreen.setText("Keep the screen on while casting: "
+                + (getSharedPreferences(CameraService.PREFS, MODE_PRIVATE)
+                .getBoolean(CameraService.PREF_KEEP_SCREEN_ON, true) ? "on" : "off"));
 
         paired.removeAllViews();
         for (String[] tv : tvs) {
@@ -347,6 +372,25 @@ public class MainActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                 })
                 .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** "Display over other apps" lets the service open the cast dialog by itself once the phone is unlocked. */
+    private void askOverlay() {
+        new AlertDialog.Builder(this)
+                .setTitle("Continue casting after unlocking")
+                .setMessage("Android stops a cast when the phone locks. With \"Display over other apps\" allowed, "
+                        + "Tazama Link asks to cast again as soon as you unlock, so it is one tap. Without it you "
+                        + "get a notification to tap instead.")
+                .setPositiveButton("Allow", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Exception e) {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                    }
+                })
+                .setNegativeButton("Not now", null)
                 .show();
     }
 

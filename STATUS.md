@@ -57,6 +57,10 @@ how to work in this repo: `AGENT.md`.
   Not yet tested on the TV.
 - Tazama Link shows only the actions that fit the current state (pair, off, ready, camera, paused, casting), also in
   its notification. Show camera / Cast screen wake a sleeping TV (screen on, CEC turns the set on).
+- Tazama Link cast and phone lock (2026-12-16): Android 15 QPR1+ stops a cast when the phone locks and needs new
+  consent for each cast. While casting, Link keeps the phone screen on (dimmed, setting) so the timeout does not lock
+  it. A lock still pauses the cast: the TV stays connected and says why, and after unlock Link opens the cast dialog
+  (with "Display over other apps") or posts a notification, one tap to continue. A cast always sends the wake.
 - Split off from the Arc Launcher fork (Jryolsn/arclauncher) into this repository as **Tazama**.
 - New application id `com.jryolsn.tazama`: TVs need a one-time install of Tazama and removal of the old
   `com.jryolsn.arc` (settings, PIN, home and accessibility setup must be redone).
