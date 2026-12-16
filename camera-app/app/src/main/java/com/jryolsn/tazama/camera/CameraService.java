@@ -703,6 +703,8 @@ public class CameraService extends Service {
                 screen = new ScreenStreamer(this, projection, cameraHandler);
                 casting = true;
                 resumeCastPending = false;
+                // Advertise at once: the TV's Phone widget connects by itself only to a phone that casts.
+                setLive("screen");
                 paused = false;
                 applySource();
                 setStatus(tvConnected ? "Casting the screen" : "Waking the TV…");
@@ -761,7 +763,6 @@ public class CameraService extends Service {
     private void pauseForLock() {
         endCast();
         resumeCastPending = true;
-        setLive("screen"); // the TV can still offer to go back while the cast waits for the unlock
         Connection c = current;
         if (c != null) c.error("The phone is locked. Unlock it to continue casting.");
         setStatus("Casting paused while the phone is locked");

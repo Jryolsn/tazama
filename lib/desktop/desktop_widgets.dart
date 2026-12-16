@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flauncher/desktop/desktop_service.dart';
 import 'package:flauncher/desktop/phone_preview.dart';
 import 'package:flauncher/flauncher_channel.dart';
-import 'package:flauncher/providers/phone_live_service.dart';
 import 'package:flauncher/home_assistant/home_assistant_service.dart';
 import 'package:flauncher/home_assistant/panel.dart';
 import 'package:flauncher/media_panel/media_panel_service.dart';
@@ -119,7 +118,20 @@ class DesktopItemContent extends StatelessWidget {
   /// False while the launcher is hidden, so live pictures stop.
   final bool live;
 
-  const DesktopItemContent({super.key, required this.item, required this.haStates, required this.busy, required this.live});
+  /// Edit mode: widgets that hide themselves outside it show what they are.
+  final bool editing;
+
+  /// Focus for widgets the desktop draws without a frame.
+  final bool focused;
+
+  const DesktopItemContent(
+      {super.key,
+      required this.item,
+      required this.haStates,
+      required this.busy,
+      required this.live,
+      this.editing = false,
+      this.focused = false});
 
   @override
   Widget build(BuildContext context) => switch (item.type) {
@@ -128,7 +140,7 @@ class DesktopItemContent extends StatelessWidget {
         DesktopWidgetType.homeAssistant => _HaEntity(item: item, haStates: haStates),
         DesktopWidgetType.app => _AppShortcut(item: item),
         DesktopWidgetType.watchNext => const _WatchNext(),
-        DesktopWidgetType.phone => _Phone(live: live),
+        DesktopWidgetType.phone => _Phone(live: live, editing: editing, focused: focused),
       };
 }
 
@@ -207,32 +219,21 @@ class _Camera extends StatelessWidget {
   }
 }
 
-/// A paired phone's screen cast (Tazama Link), live while the launcher is shown. OK opens it full screen.
+/// A paired phone's screen cast (Tazama Link). Outside edit mode the desktop draws it without a frame and it
+/// shows nothing until a cast plays; OK opens it full screen.
 class _Phone extends StatelessWidget {
   final bool live;
+  final bool editing;
+  final bool focused;
 
-  const _Phone({required this.live});
+  const _Phone({required this.live, required this.editing, required this.focused});
 
   @override
   Widget build(BuildContext context) {
-    final phone = context.watch<PhoneLiveService>();
-    if (!phone.live) {
-      return const DesktopPlaceholder(icon: Icons.cast_rounded, text: 'Cast your phone screen with Tazama Link');
+    if (editing) {
+      return const DesktopPlaceholder(icon: Icons.cast_rounded, text: 'Phone. Shows only while you cast.');
     }
-    final name = phone.phone.isEmpty ? 'Phone' : phone.phone;
-    if (phone.source != 'screen') {
-      return Stack(fit: StackFit.expand, children: [
-        const DesktopPlaceholder(icon: Icons.videocam_rounded, text: 'Phone camera. Press OK to open.'),
-        Positioned(left: 12, bottom: 10, right: 12, child: _Label(name)),
-      ]);
-    }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        live ? const PhonePreview() : const ColoredBox(color: Colors.black26),
-        Positioned(left: 12, bottom: 10, right: 12, child: _Label(name)),
-      ],
-    );
+    return live ? PhonePreview(focused: focused) : const SizedBox.shrink();
   }
 }
 

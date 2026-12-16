@@ -216,6 +216,7 @@ final class PhonePreview implements EventChannel.StreamHandler {
             closeQuietly(s);
             Handler h = codecHandler;
             if (h != null) h.post(this::releaseDecoder);
+            emit("waiting", 0, 0);
         }
     }
 

@@ -1,13 +1,15 @@
-import 'dart:async';
-
-import 'package:flauncher/nebula_theme.dart';
+import 'package:flauncher/providers/phone_live_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
-/// Live picture of a phone's screen cast, decoded natively into a texture (PhonePreview.java).
+/// Live picture of a phone's screen cast, decoded natively into a texture (PhonePreview.java). It waits for a
+/// cast by itself, so it stays mounted while the home screen shows and draws nothing until the picture plays.
 /// Only one runs at a time; it stops when this widget goes away.
 class PhonePreview extends StatefulWidget {
-  const PhonePreview({super.key});
+  final bool focused;
+
+  const PhonePreview({super.key, this.focused = false});
 
   @override
   State<PhonePreview> createState() => _PhonePreviewState();
@@ -15,24 +17,12 @@ class PhonePreview extends StatefulWidget {
 
 class _PhonePreviewState extends State<PhonePreview> {
   static const _channel = MethodChannel('com.jryolsn.tazama/phone_preview');
-  static const _events = EventChannel('com.jryolsn.tazama/phone_preview_events');
 
   int? _textureId;
-  String _state = 'off';
-  double _aspect = 16 / 9;
-  StreamSubscription? _subscription;
 
   @override
   void initState() {
     super.initState();
-    _subscription = _events.receiveBroadcastStream().listen((event) {
-      if (event is! Map || !mounted) return;
-      final w = event['width'], h = event['height'];
-      setState(() {
-        _state = event['state'] is String ? event['state'] as String : 'off';
-        if (w is int && h is int && w > 0 && h > 0) _aspect = w / h;
-      });
-    }, onError: (e) => debugPrint('Phone preview: $e'));
     _start();
   }
 
@@ -51,25 +41,28 @@ class _PhonePreviewState extends State<PhonePreview> {
 
   @override
   void dispose() {
-    _subscription?.cancel();
     _channel.invokeMethod('stop').catchError((e) => debugPrint('Phone preview: $e'));
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final phone = context.watch<PhoneLiveService>();
     final id = _textureId;
-    final playing = _state == 'playing' && id != null;
-    return ColoredBox(
-      color: Colors.black,
-      child: playing
-          ? Center(child: AspectRatio(aspectRatio: _aspect, child: Texture(textureId: id)))
-          : Center(
-              child: Text(
-                _state == 'paused' ? 'Paused on the phone' : 'Connecting to the phone…',
-                style: const TextStyle(fontSize: 13, color: Nebula.textMuted),
-              ),
-            ),
+    if (id == null || !phone.screenVisible) return const SizedBox.shrink();
+    // Only the picture itself: no letterbox, so a portrait cast is a portrait shape.
+    return Center(
+      child: AspectRatio(
+        aspectRatio: phone.previewAspect,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: widget.focused ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2) : null,
+          ),
+          child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Texture(textureId: id)),
+        ),
+      ),
     );
   }
 }

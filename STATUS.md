@@ -66,6 +66,8 @@ how to work in this repo: `AGENT.md`.
 - Phone desktop widget (2026-12-16): live picture of a phone's screen cast (PhonePreview.java decodes into a Flutter
   texture, lib/desktop/phone_preview.dart); OK opens it full screen. A cast now wakes the TV to the widget by default
   (wake protocol `view` field); Tazama Link has a setting for full screen and a "Show full screen on the TV" button.
+  Outside edit mode the Phone widget has no frame or label and draws nothing until a cast plays (then only the
+  picture, in its own shape); Link advertises live=screen as soon as a cast starts so the widget connects by itself.
 - Split off from the Arc Launcher fork (Jryolsn/arclauncher) into this repository as **Tazama**.
 - New application id `com.jryolsn.tazama`: TVs need a one-time install of Tazama and removal of the old
   `com.jryolsn.arc` (settings, PIN, home and accessibility setup must be redone).

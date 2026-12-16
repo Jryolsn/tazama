@@ -5,6 +5,7 @@ import 'package:flauncher/desktop/desktop_service.dart';
 import 'package:flauncher/desktop/desktop_widgets.dart';
 import 'package:flauncher/home_assistant/home_assistant_service.dart';
 import 'package:flauncher/nebula_theme.dart';
+import 'package:flauncher/providers/phone_live_service.dart';
 import 'package:flauncher/widgets/cached_blur_backdrop.dart';
 import 'package:flauncher/widgets/focus_keyboard_listener.dart';
 import 'package:flutter/material.dart';
@@ -50,6 +51,10 @@ class DesktopState extends State<Desktop> {
   bool _editing = false;
   String? _movingId;
   bool _live = true;
+  /// A phone cast is playing, so Phone widgets show and can take focus.
+  bool _phoneVisible = false;
+  /// A phone woke the TV to its widget: focus it once its picture plays.
+  bool _focusPhoneWhenVisible = false;
   final Map<String, FocusNode> _nodes = {};
   final HaStates _haStates = ValueNotifier(const {});
   final ValueNotifier<bool> _busy = ValueNotifier(false);
@@ -185,10 +190,14 @@ class DesktopState extends State<Desktop> {
       final item = _pages[i].where((it) => it.type == DesktopWidgetType.phone).firstOrNull;
       if (item == null) continue;
       if (_editing) setState(() => _editing = false);
-      _goToPage(i, focusId: item.id);
+      _goToPage(i, focusId: _phoneVisible ? item.id : null);
+      _focusPhoneWhenVisible = !_phoneVisible;
       return;
     }
   }
+
+  bool _focusable(DesktopItem item) =>
+      desktopTypeFocusable(item.type) && (item.type != DesktopWidgetType.phone || _phoneVisible);
 
   void _onEditRequest() {
     if (!mounted) return;
@@ -223,7 +232,7 @@ class DesktopState extends State<Desktop> {
     final cells = layoutDesktopPage(items);
     final result = <String, DesktopCell>{
       for (final item in items)
-        if (cells[item.id] != null && (_editing || desktopTypeFocusable(item.type))) item.id: cells[item.id]!,
+        if (cells[item.id] != null && (_editing || _focusable(item))) item.id: cells[item.id]!,
     };
     if (_editing) {
       for (final (x, y) in _freeCells(cells.values)) {
@@ -617,6 +626,15 @@ class DesktopState extends State<Desktop> {
   Widget build(BuildContext context) {
     final service = context.watch<DesktopService>();
     final pages = service.pages;
+    final phoneVisible = context.watch<PhoneLiveService?>()?.screenVisible ?? false;
+    if (phoneVisible != _phoneVisible) {
+      _phoneVisible = phoneVisible;
+      if (phoneVisible && _focusPhoneWhenVisible && !_editing && _page >= 0 && _page < pages.length) {
+        _focusPhoneWhenVisible = false;
+        final item = pages[_page].where((it) => it.type == DesktopWidgetType.phone).firstOrNull;
+        if (item != null) _focusLater(item.id);
+      }
+    }
     // Pages can be removed from outside (settings); keep the index valid for key handling too.
     _page = _editing ? _page.clamp(-1, pages.length) : _page.clamp(0, pages.length - 1);
     final page = _page;
@@ -805,14 +823,18 @@ class DesktopState extends State<Desktop> {
                 id: item.id,
                 nodes: _nodes,
                 onKey: _onKey,
-                focusable: _editing || desktopTypeFocusable(item.type),
-                builder: (context, focused) => _WidgetFrame(
-                  focused: focused,
-                  editing: _editing,
-                  moving: _movingId == item.id,
-                  style: style,
-                  child: DesktopItemContent(item: item, haStates: _haStates, busy: _busy, live: _live),
-                ),
+                focusable: _editing || _focusable(item),
+                // Outside edit mode a Phone widget is just the cast picture: no frame, nothing when not casting.
+                builder: (context, focused) => item.type == DesktopWidgetType.phone && !_editing
+                    ? DesktopItemContent(item: item, haStates: _haStates, busy: _busy, live: _live, focused: focused)
+                    : _WidgetFrame(
+                        focused: focused,
+                        editing: _editing,
+                        moving: _movingId == item.id,
+                        style: style,
+                        child: DesktopItemContent(
+                            item: item, haStates: _haStates, busy: _busy, live: _live, editing: _editing),
+                      ),
               ),
             ),
       ],

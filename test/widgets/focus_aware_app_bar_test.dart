@@ -41,7 +41,7 @@ void main() {
           ChangeNotifierProvider<SettingsService>.value(value: settingsService),
           ChangeNotifierProvider<LauncherState>.value(value: launcherState),
           ChangeNotifierProvider<VpnGuardService>(create: (_) => VpnGuardService()),
-          ChangeNotifierProvider<PhoneLiveService>(create: (_) => PhoneLiveService(events: const Stream.empty())),
+          ChangeNotifierProvider<PhoneLiveService>(create: (_) => PhoneLiveService(events: const Stream.empty(), previewEvents: const Stream.empty())),
         ],
         child: MaterialApp(
           home: Scaffold(
