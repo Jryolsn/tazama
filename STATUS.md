@@ -63,6 +63,9 @@ how to work in this repo: `AGENT.md`.
   (with "Display over other apps") or posts a notification, one tap to continue. A cast always sends the wake.
   A paired phone that is casting or showing its camera advertises TXT `live`; the home status bar then shows
   "Phone casting" / "Phone camera", which opens Phone camera again (PhoneLiveWatcher, PhoneLiveService).
+- Phone desktop widget (2026-12-16): live picture of a phone's screen cast (PhonePreview.java decodes into a Flutter
+  texture, lib/desktop/phone_preview.dart); OK opens it full screen. A cast now wakes the TV to the widget by default
+  (wake protocol `view` field); Tazama Link has a setting for full screen and a "Show full screen on the TV" button.
 - Split off from the Arc Launcher fork (Jryolsn/arclauncher) into this repository as **Tazama**.
 - New application id `com.jryolsn.tazama`: TVs need a one-time install of Tazama and removal of the old
   `com.jryolsn.arc` (settings, PIN, home and accessibility setup must be redone).

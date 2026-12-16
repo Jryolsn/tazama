@@ -34,7 +34,8 @@ final class TvWaker {
     private TvWaker() {
     }
 
-    static void wake(Context context, PairingStore store, String tvId, Result result) {
+    /** Shows the picture full screen on the TV ([fullScreen]) or in Tazama's Phone widget. */
+    static void wake(Context context, PairingStore store, String tvId, boolean fullScreen, Result result) {
         Handler main = new Handler(Looper.getMainLooper());
         AtomicBoolean finished = new AtomicBoolean();
         NsdManager nsd = context.getSystemService(NsdManager.class);
@@ -49,7 +50,7 @@ final class TvWaker {
         };
         java.util.function.BiConsumer<String, Integer> attempt = (host, port) -> {
             if (finished.get()) return;
-            int r = send(store, tvId, host, port);
+            int r = send(store, tvId, host, port, fullScreen ? "full" : "home");
             if (r == OK) {
                 store.saveAddress(tvId, host + ":" + port);
                 end.accept(true, "Opening on the TV");
@@ -126,7 +127,7 @@ final class TvWaker {
                 "Could not reach the TV. Is it plugged in and on the same Wi-Fi?"), TIMEOUT_MS);
     }
 
-    private static int send(PairingStore store, String tvId, String host, int port) {
+    private static int send(PairingStore store, String tvId, String host, int port, String view) {
         byte[] key = store.keyFor(tvId);
         if (key == null) return DENIED;
         try (Socket s = new Socket()) {
@@ -142,7 +143,8 @@ final class TvWaker {
             in.readFully(nonce);
             String phoneId = store.phoneId();
             out.writeUTF(phoneId);
-            out.write(Protocol.mac(key, Protocol.WAKE, nonce, tvId, phoneId));
+            out.writeUTF(view);
+            out.write(Protocol.mac(key, Protocol.WAKE, nonce, tvId, phoneId, view));
             out.flush();
             return in.readUnsignedByte() == 0 ? OK : DENIED;
         } catch (Exception e) {

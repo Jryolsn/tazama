@@ -69,6 +69,8 @@ public class CameraService extends Service {
     private static final String RESUME_CHANNEL = "resume";
     static final String PREFS = "settings";
     static final String PREF_KEEP_SCREEN_ON = "keep_screen_on";
+    /** A cast opens full screen on the TV instead of in Tazama's Phone widget. */
+    static final String PREF_CAST_FULL_SCREEN = "cast_full_screen";
     /** A pairing code was typed: advertise pair=1 so the TV tries the code with this phone. */
     static final String ACTION_PAIRING = "com.jryolsn.tazama.camera.PAIRING";
     /** Whole handshake must finish within this, however slowly the other side sends. */
@@ -710,7 +712,8 @@ public class CameraService extends Service {
                 screenLock.acquire(6 * 60 * 60 * 1000L);
             }
             if (wakeTv && !tvConnected && castTvId != null) {
-                TvWaker.wake(this, store, castTvId, (ok, msg) -> {
+                boolean full = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_CAST_FULL_SCREEN, false);
+                TvWaker.wake(this, store, castTvId, full, (ok, msg) -> {
                     if (!ok && running && !tvConnected) setStatus(msg);
                 });
             }

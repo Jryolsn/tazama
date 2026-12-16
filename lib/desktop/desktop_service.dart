@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// What a desktop widget shows.
-enum DesktopWidgetType { clock, camera, homeAssistant, app, watchNext }
+enum DesktopWidgetType { clock, camera, homeAssistant, app, watchNext, phone }
 
 /// Widgets that only show something cannot take focus outside edit mode.
 bool desktopTypeFocusable(DesktopWidgetType type) => type != DesktopWidgetType.clock;

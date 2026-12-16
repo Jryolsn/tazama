@@ -21,7 +21,7 @@ MAC in every direction. Both apps reject v1, so the TV app and Tazama Link must 
 | `TZC2/pair-tv` | code (6 digits, UTF-8) | nonceP, nonceT, tvId, phoneId, pkTv |
 | `TZC2/pair-phone` | code | nonceT, nonceP, phoneId, tvId, pkPhone, pkTv |
 | `TZC2/pair-key` | ECDH secret | nonceP, nonceT, tvId, phoneId, pkTv, pkPhone |
-| `TZW2/wake` | phone key | nonce, tvId, phoneId |
+| `TZW2/wake` | phone key | nonce, tvId, phoneId, view |
 
 The phone key is either the TV key from the QR code
 `tazamacam://pair?v=1&id=<tvId>&k=<base64url tvKey>&n=<tvName>` or, after code pairing, a key for that phone
@@ -89,8 +89,11 @@ timed out by the phone.
 ## Wake (phone to TV)
 The TV (LinkWakeService) listens on TCP 47801 and advertises `_tazamatv._tcp`, service name `TazamaTV-<tvId>`.
 TV sends `"TZW2"`, nonce[16]. The phone checks the magic and gives up on anything else, then sends phoneId (UTF,
-at most 64 bytes) and `MAC(key, "TZW2/wake", nonce, tvId, phoneId)`. The TV answers 0 if phoneId is paired and the
-MAC matches one of its keys, and opens Phone camera (which then connects to the phone as above), otherwise 1.
+at most 64 bytes), view (UTF, `full` or `home`, at most 16 bytes) and `MAC(key, "TZW2/wake", nonce, tvId, phoneId, view)`. The TV answers 0 if phoneId is paired and the
+MAC matches one of its keys, otherwise 1. On 0 it opens Phone camera (which then connects to the phone as above),
+or for `home` shows the home page with the Phone widget when there is one; the widget connects like Phone camera,
+only to a phone advertising `live=screen`. The view field came with the Phone widget: TV and phone must be from the
+same release.
 Same limits as the handshake (5 seconds, 2 at a time).
 If the TV is asleep it turns the screen on first (HDMI-CEC then wakes the TV set). The phone tries the TV's last
 known address before mDNS and retries both for up to 20 seconds, since a waking TV can be slow to answer.

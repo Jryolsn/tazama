@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import io.flutter.plugin.common.EventChannel;
 
@@ -27,8 +28,8 @@ final class PhoneLiveWatcher implements EventChannel.StreamHandler {
 
     private final Context context;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    /** serviceName -> {phoneId, live, phoneName} of paired phones. */
-    private final Map<String, String[]> phones = new HashMap<>();
+    /** serviceName -> {phoneId, live, phoneName, host, port} of paired phones. Read from other threads too. */
+    private final Map<String, String[]> phones = new ConcurrentHashMap<>();
     private final ArrayDeque<NsdServiceInfo> toResolve = new ArrayDeque<>();
     private NsdManager nsd;
     private NsdManager.DiscoveryListener discovery;
@@ -141,14 +142,16 @@ final class PhoneLiveWatcher implements EventChannel.StreamHandler {
                 byte[] id = info.getAttributes().get("id");
                 byte[] live = info.getAttributes().get("live");
                 String key = info.getServiceName();
+                String host = info.getHost() == null ? null : info.getHost().getHostAddress();
+                int port = info.getPort();
                 ui.post(() -> {
                     resolving = false;
-                    if (id != null && discovery != null) {
+                    if (id != null && host != null && discovery != null) {
                         String idS = new String(id, StandardCharsets.UTF_8);
                         if (pairedPhones().contains(idS)) {
                             String liveS = live == null ? "" : new String(live, StandardCharsets.UTF_8);
                             String name = key.replaceFirst("^Tazama Camera ", "");
-                            phones.put(key, new String[]{idS, liveS, name});
+                            phones.put(key, new String[]{idS, liveS, name, host, String.valueOf(port)});
                             emit();
                         }
                     }
@@ -156,6 +159,14 @@ final class PhoneLiveWatcher implements EventChannel.StreamHandler {
                 });
             }
         });
+    }
+
+    /** {phoneId, name, host, port} of a paired phone that is live with [source], or null. Any thread. */
+    String[] livePhone(String source) {
+        for (String[] p : phones.values()) {
+            if (source.equals(p[1])) return new String[]{p[0], p[2], p[3], p[4]};
+        }
+        return null;
     }
 
     private Set<String> pairedPhones() {

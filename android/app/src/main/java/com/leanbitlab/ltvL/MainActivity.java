@@ -76,6 +76,9 @@ public class MainActivity extends FlutterActivity {
     private final String VPN_EVENT_CHANNEL = "me.efesser.flauncher/event_vpn";
     private final String PHONE_LIVE_EVENT_CHANNEL = "com.jryolsn.tazama/phone_live";
     private PhoneLiveWatcher phoneLive;
+    private PhonePreview phonePreview;
+    /** Set by LinkWakeService: show the Phone widget's page (a phone started casting). */
+    static final String EXTRA_SHOW_PHONE = "com.jryolsn.tazama.SHOW_PHONE";
     private static final String PERMISSION_READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS";
     private static final int REQUEST_CODE_READ_TV_LISTINGS = 1001;
     private static final String COLUMN_ASPECT_RATIO = "aspect_ratio";
@@ -125,6 +128,8 @@ public class MainActivity extends FlutterActivity {
     @Override
     protected void onStop() {
         if (phoneLive != null) phoneLive.setStarted(false);
+        // The home screen asks again when it is shown; meanwhile the phone stops encoding for it.
+        if (phonePreview != null) phonePreview.stop();
         super.onStop();
     }
 
@@ -163,6 +168,9 @@ public class MainActivity extends FlutterActivity {
         if (homeChannel != null && Intent.ACTION_MAIN.equals(intent.getAction())
                 && intent.hasCategory(Intent.CATEGORY_HOME)) {
             homeChannel.invokeMethod("home", null);
+        }
+        if (homeChannel != null && intent.getBooleanExtra(EXTRA_SHOW_PHONE, false)) {
+            homeChannel.invokeMethod("phone", null);
         }
     }
 
@@ -337,6 +345,18 @@ public class MainActivity extends FlutterActivity {
 
         phoneLive = new PhoneLiveWatcher(this);
         new EventChannel(messenger, PHONE_LIVE_EVENT_CHANNEL).setStreamHandler(phoneLive);
+        phonePreview = new PhonePreview(this, flutterEngine.getRenderer(), phoneLive);
+        new EventChannel(messenger, "com.jryolsn.tazama/phone_preview_events").setStreamHandler(phonePreview);
+        new MethodChannel(messenger, "com.jryolsn.tazama/phone_preview").setMethodCallHandler((call, result) -> {
+            switch (call.method) {
+                case "start" -> result.success(phonePreview.start());
+                case "stop" -> {
+                    phonePreview.stop();
+                    result.success(null);
+                }
+                default -> result.notImplemented();
+            }
+        });
 
         new EventChannel(messenger, VPN_EVENT_CHANNEL).setStreamHandler(new EventChannel.StreamHandler() {
             private VpnGuard.Listener listener;
