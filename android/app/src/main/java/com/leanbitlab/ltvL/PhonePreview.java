@@ -66,6 +66,7 @@ final class PhonePreview implements EventChannel.StreamHandler {
     private Thread worker;
     private volatile Socket socket;
     private volatile DataOutputStream out;
+    private volatile SecureChannel channel;
     private EventChannel.EventSink sink;
     private Map<String, Object> lastEvent = state("off", 0, 0);
 
@@ -191,6 +192,8 @@ final class PhonePreview implements EventChannel.StreamHandler {
             }
             if (!running) return true;
             s.setSoTimeout(8000);
+            SecureChannel ch = SecureChannel.forTv(key, nonceP, nonceT, tvId, phoneId);
+            channel = ch;
             out = o;
             sendRaw(T_START);
             ping = new Runnable() {
@@ -202,7 +205,7 @@ final class PhonePreview implements EventChannel.StreamHandler {
                 }
             };
             ui.postDelayed(ping, PING_MS);
-            readLoop(in);
+            readLoop(in, ch);
             return true;
         } catch (Exception e) {
             Log.i(TAG, "session: " + e);
@@ -212,6 +215,7 @@ final class PhonePreview implements EventChannel.StreamHandler {
             if (socket == s) {
                 socket = null;
                 out = null;
+                channel = null;
             }
             closeQuietly(s);
             Handler h = codecHandler;
@@ -220,25 +224,19 @@ final class PhonePreview implements EventChannel.StreamHandler {
         }
     }
 
-    private void readLoop(DataInputStream in) throws Exception {
-        byte[] buf = new byte[512 * 1024];
+    private void readLoop(DataInputStream in, SecureChannel ch) throws Exception {
         while (running) {
-            int type = in.readUnsignedByte();
-            int len = in.readInt();
-            if (len < 0 || len > (type == P_VIDEO ? MAX_VIDEO : MAX_MESSAGE)) throw new IOException("bad packet");
+            SecureChannel.Message m = ch.read(in, MAX_VIDEO);
+            int type = m.type;
+            if (type != P_VIDEO && m.length > MAX_MESSAGE) throw new IOException("bad packet");
+            DataInputStream p = new DataInputStream(new ByteArrayInputStream(m.data, 0, m.length));
             if (type == P_VIDEO) {
-                if (len < 9) throw new IOException("bad video packet");
-                int flags = in.readUnsignedByte();
-                long pts = in.readLong();
-                int n = len - 9;
-                if (buf.length < n) buf = new byte[n];
-                in.readFully(buf, 0, n);
-                queuePacket(buf, n, pts, (flags & FLAG_CONFIG) != 0);
+                if (m.length < 9) throw new IOException("bad video packet");
+                int flags = p.readUnsignedByte();
+                long pts = p.readLong();
+                queuePacket(m.data, 9, m.length - 9, pts, (flags & FLAG_CONFIG) != 0);
                 continue;
             }
-            byte[] payload = new byte[len];
-            in.readFully(payload);
-            DataInputStream p = new DataInputStream(new ByteArrayInputStream(payload));
             if (type == P_FORMAT) {
                 configureDecoder(p.readInt(), p.readInt());
             } else if (type == P_SOURCE) {
@@ -253,13 +251,12 @@ final class PhonePreview implements EventChannel.StreamHandler {
     private void sendRaw(int type) {
         Socket s = socket;
         DataOutputStream o = out;
-        if (o == null || s == null) return;
+        SecureChannel ch = channel;
+        if (o == null || s == null || ch == null) return;
         sender.execute(() -> {
             try {
                 synchronized (o) {
-                    o.writeByte(type);
-                    o.writeInt(0);
-                    o.flush();
+                    ch.write(o, type, new byte[0], 0, 0);
                 }
             } catch (IOException e) {
                 closeQuietly(s);
@@ -329,7 +326,7 @@ final class PhonePreview implements EventChannel.StreamHandler {
         if (error[0] != null) throw error[0];
     }
 
-    private void queuePacket(byte[] data, int length, long pts, boolean config) throws InterruptedException {
+    private void queuePacket(byte[] data, int offset, int length, long pts, boolean config) throws InterruptedException {
         MediaCodec codec = decoder;
         if (codec == null) return;
         Integer index = freeInputs.poll(500, TimeUnit.MILLISECONDS);
@@ -338,7 +335,7 @@ final class PhonePreview implements EventChannel.StreamHandler {
             ByteBuffer b = codec.getInputBuffer(index);
             if (b == null || b.capacity() < length) return;
             b.clear();
-            b.put(data, 0, length);
+            b.put(data, offset, length);
             codec.queueInputBuffer(index, 0, length, pts, config ? MediaCodec.BUFFER_FLAG_CODEC_CONFIG : 0);
         } catch (IllegalStateException e) {
             Log.w(TAG, "queue failed", e);

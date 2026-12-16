@@ -22,8 +22,8 @@ import javax.crypto.spec.SecretKeySpec;
  * Must stay byte-for-byte equal to Protocol in camera-app (see camera-app/PROTOCOL.md).
  */
 final class LinkCrypto {
-    static final byte[] MAGIC = {'T', 'Z', 'C', '2'};
-    static final byte[] WAKE_MAGIC = {'T', 'Z', 'W', '2'};
+    static final byte[] MAGIC = {'T', 'Z', 'C', '3'};
+    static final byte[] WAKE_MAGIC = {'T', 'Z', 'W', '3'};
 
     static final String TV_AUTH = "TZC2/tv-auth";
     static final String PHONE_AUTH = "TZC2/phone-auth";

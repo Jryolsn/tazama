@@ -91,7 +91,8 @@ public class CameraService extends Service {
     static volatile String source = "";
     /**
      * What the phone is showing a TV, kept while the TV is away so it can offer to go back ("screen" while a
-     * cast is on, "camera" until the camera has had no TV for CAMERA_LIVE_MS, else ""). Advertised as TXT live.
+     * cast is on, "camera" until the camera has had no TV for CAMERA_LIVE_MS, else ""). Sent sealed to the paired
+     * TVs only (TvWaker.status), never advertised.
      */
     static volatile String live = "";
     private static final long CAMERA_LIVE_MS = 10 * 60 * 1000L;
@@ -106,7 +107,9 @@ public class CameraService extends Service {
     private NsdManager nsd;
     private NsdManager.RegistrationListener registration;
     private boolean advertisedPairing;
-    private String advertisedLive = "";
+    /** TVs forget a status after a while, so it is sent again while the phone is live. */
+    private static final long LIVE_REFRESH_MS = 60_000;
+    private final Runnable liveRefresh = this::sendLive;
     private final Runnable cameraLiveExpiry = this::expireCameraLive;
     private boolean castForeground; // main thread
     private ThreadPoolExecutor handshakes;
@@ -238,6 +241,7 @@ public class CameraService extends Service {
         paused = false;
         casting = false;
         resumeCastPending = false;
+        if (!live.isEmpty() && store != null) TvWaker.status(getApplicationContext(), store, "");
         live = "";
         tvConnected = false;
         source = "";
@@ -378,8 +382,7 @@ public class CameraService extends Service {
         main.removeCallbacks(nsdExpiry);
         // Stop advertising once the code expires.
         if (pairing) main.postDelayed(nsdExpiry, PairingStore.CODE_VALID_MS + 1000);
-        String nowLive = live;
-        if (registration != null && pairing == advertisedPairing && nowLive.equals(advertisedLive)) return;
+        if (registration != null && pairing == advertisedPairing) return;
         if (registration != null) {
             try {
                 nsd.unregisterService(registration);
@@ -388,8 +391,7 @@ public class CameraService extends Service {
             registration = null;
         }
         advertisedPairing = pairing;
-        advertisedLive = nowLive;
-        registerNsd(srv.getLocalPort(), pairing, nowLive);
+        registerNsd(srv.getLocalPort(), pairing);
     }
 
     private void expireCameraLive() {
@@ -399,17 +401,25 @@ public class CameraService extends Service {
     private void setLive(String value) {
         if (value.equals(live)) return;
         live = value;
-        main.post(this::updateNsd);
+        main.post(this::sendLive);
     }
 
-    private void registerNsd(int port, boolean pairing, String liveNow) {
+    /** Main thread. */
+    private void sendLive() {
+        main.removeCallbacks(liveRefresh);
+        if (!running) return;
+        String now = live;
+        TvWaker.status(getApplicationContext(), store, now);
+        if (!now.isEmpty()) main.postDelayed(liveRefresh, LIVE_REFRESH_MS);
+    }
+
+    private void registerNsd(int port, boolean pairing) {
         NsdServiceInfo info = new NsdServiceInfo();
         info.setServiceName("Tazama Camera " + Build.MODEL);
         info.setServiceType(Protocol.SERVICE_TYPE);
         info.setPort(port);
         info.setAttribute("id", store.phoneId());
         if (pairing) info.setAttribute("pair", "1");
-        if (!liveNow.isEmpty()) info.setAttribute("live", liveNow);
         nsd = getSystemService(NsdManager.class);
         registration = new NsdManager.RegistrationListener() {
             @Override
@@ -503,7 +513,7 @@ public class CameraService extends Service {
         out.write(Protocol.mac(key, Protocol.PHONE_AUTH, nonceT, nonceP, phoneId, tvId));
         out.flush();
         socket.setSoTimeout(0);
-        return new Connection(socket, in, out, tvName);
+        return new Connection(socket, in, out, tvName, SecureChannel.forPhone(key, nonceP, nonceT, tvId, phoneId));
     }
 
     /**
@@ -576,12 +586,9 @@ public class CameraService extends Service {
             setStatus("Connected to " + c.tvName);
 
             while (true) {
-                int type = in.readUnsignedByte();
-                int len = in.readInt();
-                if (len < 0 || len > Protocol.MAX_MESSAGE) throw new IOException("bad message");
-                byte[] payload = new byte[len];
-                in.readFully(payload);
-                DataInputStream p = new DataInputStream(new java.io.ByteArrayInputStream(payload));
+                SecureChannel.Message m = c.channel.read(in, Protocol.MAX_MESSAGE);
+                int type = m.type;
+                DataInputStream p = new DataInputStream(new java.io.ByteArrayInputStream(m.data, 0, m.length));
                 final Connection conn = c;
                 if (type == Protocol.T_SET) {
                     String key = p.readUTF();
@@ -849,15 +856,17 @@ public class CameraService extends Service {
         private final DataInputStream in;
         private final DataOutputStream out;
         final String tvName;
+        final SecureChannel channel;
         private byte[] scratch = new byte[256 * 1024];
         /** elapsedRealtime of the last ping; 0 until the TV pings (older TVs never do). */
         volatile long lastPing;
 
-        Connection(Socket socket, DataInputStream in, DataOutputStream out, String tvName) {
+        Connection(Socket socket, DataInputStream in, DataOutputStream out, String tvName, SecureChannel channel) {
             this.socket = socket;
             this.in = in;
             this.out = out;
             this.tvName = tvName;
+            this.channel = channel;
         }
 
         void close() {
@@ -869,10 +878,7 @@ public class CameraService extends Service {
 
         private synchronized void send(int type, byte[] payload) {
             try {
-                out.writeByte(type);
-                out.writeInt(payload.length);
-                out.write(payload);
-                out.flush();
+                channel.write(out, type, payload, 0, payload.length);
             } catch (IOException e) {
                 close();
             }
@@ -920,16 +926,13 @@ public class CameraService extends Service {
 
         @Override
         public synchronized void video(int flags, long ptsUs, ByteBuffer data, int offset, int size) {
-            if (scratch.length < size) scratch = new byte[size];
+            if (scratch.length < size + 9) scratch = new byte[size + 9];
+            scratch[0] = (byte) flags;
+            for (int i = 0; i < 8; i++) scratch[1 + i] = (byte) (ptsUs >>> (56 - 8 * i));
             data.position(offset);
-            data.get(scratch, 0, size);
+            data.get(scratch, 9, size);
             try {
-                out.writeByte(Protocol.P_VIDEO);
-                out.writeInt(size + 9);
-                out.writeByte(flags);
-                out.writeLong(ptsUs);
-                out.write(scratch, 0, size);
-                out.flush();
+                channel.write(out, Protocol.P_VIDEO, scratch, 0, size + 9);
             } catch (IOException e) {
                 close();
             }

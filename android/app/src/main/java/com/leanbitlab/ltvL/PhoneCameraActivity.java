@@ -113,6 +113,8 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
     private Thread worker;
     private volatile Socket socket;
     private volatile DataOutputStream out;
+    /** Encryption for the current session (PROTOCOL.md, "Encryption"). */
+    private volatile SecureChannel channel;
     /** The session socket during the handshake, so leaving the view can close it too. */
     private volatile Socket pending;
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
@@ -457,6 +459,8 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
             if (!running) return UNREACHABLE;
             showStatus("Starting the camera on " + phoneName + "…");
             s.setSoTimeout(8000);
+            SecureChannel ch = SecureChannel.forTv(key, nonceP, nonceT, tvId, phoneId);
+            channel = ch;
             socket = s;
             out = o;
             send(T_SET, "facing", prefs.getString("facing", "back"));
@@ -477,7 +481,7 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
                 }
             };
             ui.postDelayed(ping, PING_MS);
-            readLoop(in);
+            readLoop(in, ch);
             return ENDED;
         } catch (Exception e) {
             Log.i(TAG, "session " + phone.host + ": " + e);
@@ -488,6 +492,7 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
             if (socket == s) {
                 socket = null;
                 out = null;
+                channel = null;
                 firstFrame = false;
                 ui.post(() -> {
                     status.setVisibility(View.VISIBLE);
@@ -498,25 +503,19 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         }
     }
 
-    private void readLoop(DataInputStream in) throws Exception {
-        byte[] buf = new byte[512 * 1024];
+    private void readLoop(DataInputStream in, SecureChannel ch) throws Exception {
         while (running) {
-            int type = in.readUnsignedByte();
-            int len = in.readInt();
-            if (len < 0 || len > (type == P_VIDEO ? MAX_VIDEO : MAX_MESSAGE)) throw new IOException("bad packet");
+            SecureChannel.Message m = ch.read(in, MAX_VIDEO);
+            int type = m.type;
+            if (type != P_VIDEO && m.length > MAX_MESSAGE) throw new IOException("bad packet");
+            DataInputStream p = new DataInputStream(new ByteArrayInputStream(m.data, 0, m.length));
             if (type == P_VIDEO) {
-                if (len < 9) throw new IOException("bad video packet");
-                int flags = in.readUnsignedByte();
-                long pts = in.readLong();
-                int n = len - 9;
-                if (buf.length < n) buf = new byte[n];
-                in.readFully(buf, 0, n);
-                queuePacket(buf, n, pts, (flags & FLAG_CONFIG) != 0);
+                if (m.length < 9) throw new IOException("bad video packet");
+                int flags = p.readUnsignedByte();
+                long pts = p.readLong();
+                queuePacket(m.data, 9, m.length - 9, pts, (flags & FLAG_CONFIG) != 0);
                 continue;
             }
-            byte[] payload = new byte[len];
-            in.readFully(payload);
-            DataInputStream p = new DataInputStream(new ByteArrayInputStream(payload));
             if (type == P_FORMAT) {
                 if (stoppedNotice) {
                     stoppedNotice = false;
@@ -563,14 +562,12 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         // Read together, so a failed write closes this session's socket and never a newer one.
         Socket s = socket;
         DataOutputStream o = out;
-        if (o == null || s == null) return;
+        SecureChannel ch = channel;
+        if (o == null || s == null || ch == null) return;
         sender.execute(() -> {
             try {
                 synchronized (o) {
-                    o.writeByte(type);
-                    o.writeInt(payload.length);
-                    o.write(payload);
-                    o.flush();
+                    ch.write(o, type, payload, 0, payload.length);
                 }
             } catch (IOException e) {
                 closeQuietly(s);
@@ -673,7 +670,7 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
         return f;
     }
 
-    private void queuePacket(byte[] data, int length, long pts, boolean config) throws InterruptedException {
+    private void queuePacket(byte[] data, int offset, int length, long pts, boolean config) throws InterruptedException {
         MediaCodec codec = decoder;
         if (codec == null) return;
         Integer index = freeInputs.poll(500, TimeUnit.MILLISECONDS);
@@ -682,7 +679,7 @@ public class PhoneCameraActivity extends Activity implements TextureView.Surface
             ByteBuffer b = codec.getInputBuffer(index);
             if (b == null || b.capacity() < length) return;
             b.clear();
-            b.put(data, 0, length);
+            b.put(data, offset, length);
             codec.queueInputBuffer(index, 0, length, pts, config ? MediaCodec.BUFFER_FLAG_CODEC_CONFIG : 0);
         } catch (IllegalStateException e) {
             Log.w(TAG, "queue failed", e);

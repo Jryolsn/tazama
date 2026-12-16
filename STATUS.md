@@ -57,17 +57,20 @@ how to work in this repo: `AGENT.md`.
   Not yet tested on the TV.
 - Tazama Link shows only the actions that fit the current state (pair, off, ready, camera, paused, casting), also in
   its notification. Show camera / Cast screen wake a sleeping TV (screen on, CEC turns the set on).
+- Link protocol v3 (2026-12-16): every message after the handshake is AES-256-GCM encrypted (key per direction and
+  connection), the wake is sealed and the phone's live status goes sealed to paired TVs instead of mDNS TXT.
+  TV app and Tazama Link must be updated together.
 - Tazama Link cast and phone lock (2026-12-16): Android 15 QPR1+ stops a cast when the phone locks and needs new
   consent for each cast. While casting, Link keeps the phone screen on (dimmed, setting) so the timeout does not lock
   it. A lock still pauses the cast: the TV stays connected and says why, and after unlock Link opens the cast dialog
   (with "Display over other apps") or posts a notification, one tap to continue. A cast always sends the wake.
-  A paired phone that is casting or showing its camera advertises TXT `live`; the home status bar then shows
+  A paired phone that is casting or showing its camera tells its paired TVs (sealed status message); the home status bar then shows
   "Phone casting" / "Phone camera", which opens Phone camera again (PhoneLiveWatcher, PhoneLiveService).
 - Phone desktop widget (2026-12-16): live picture of a phone's screen cast (PhonePreview.java decodes into a Flutter
   texture, lib/desktop/phone_preview.dart); OK opens it full screen. A cast now wakes the TV to the widget by default
   (wake protocol `view` field); Tazama Link has a setting for full screen and a "Show full screen on the TV" button.
   Outside edit mode the Phone widget has no frame or label and draws nothing until a cast plays (then only the
-  picture, in its own shape); Link advertises live=screen as soon as a cast starts so the widget connects by itself.
+  picture, in its own shape); Link sends its status as soon as a cast starts so the widget connects by itself.
 - Split off from the Arc Launcher fork (Jryolsn/arclauncher) into this repository as **Tazama**.
 - New application id `com.jryolsn.tazama`: TVs need a one-time install of Tazama and removal of the old
   `com.jryolsn.arc` (settings, PIN, home and accessibility setup must be redone).
