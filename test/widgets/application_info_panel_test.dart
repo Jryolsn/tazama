@@ -25,6 +25,7 @@ import 'package:flauncher/providers/app_lock_service.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/widgets/application_info_panel.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
 import 'package:provider/provider.dart';
@@ -141,6 +142,31 @@ void main() {
 
     await tester.scrollUntilVisible(find.text("Lock"), 50);
     expect(find.text("Lock"), findsOneWidget);
+  });
+
+  testWidgets("OK still held from the long press does not open the app", (tester) async {
+    final appsService = MockAppsService();
+    final app = fakeApp(packageName: "me.efesser.flauncher", name: "FLauncher", version: "1.0.0");
+    when(appsService.applications).thenReturn([app]);
+    when(appsService.hasCustomBanner(any)).thenAnswer((_) async => false);
+    when(appsService.isAppInFavorites(any)).thenReturn(false);
+    when(appsService.getAppIcon(any)).thenAnswer((_) async => Uint8List(0));
+
+    // OK goes down on the app card; the menu opens while it is still held.
+    await tester.pumpWidget(const SizedBox());
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await _pumpWidgetWithProviders(tester, appsService, null, app);
+
+    for (var i = 0; i < 5; i++) {
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+    }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    verifyNever(appsService.launchApp(any));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    verify(appsService.launchApp(app));
   });
 
   testWidgets("'Uninstall' calls AppsService", (tester) async {
