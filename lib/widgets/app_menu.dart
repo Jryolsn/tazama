@@ -8,6 +8,7 @@ import 'package:flauncher/models/category.dart';
 import 'package:flauncher/models/web_shortcut.dart';
 import 'package:flauncher/providers/app_lock_service.dart';
 import 'package:flauncher/providers/apps_service.dart';
+import 'package:flauncher/providers/recent_apps_service.dart';
 import 'package:flauncher/providers/vpn_guard_service.dart';
 import 'package:flauncher/widgets/add_to_category_dialog.dart';
 import 'package:flauncher/widgets/settings/focusable_settings_tile.dart';
@@ -57,6 +58,7 @@ class _AppMenuState extends State<AppMenu> {
     // Nullable so the menu still renders where these services are not provided (tests, previews).
     final lock = context.watch<AppLockService?>();
     final vpn = context.watch<VpnGuardService?>();
+    final recent = context.read<RecentAppsService?>();
     final web = apps.webShortcutOf(app);
     final category = widget.category;
     final favorite = apps.isAppInFavorites(app);
@@ -76,6 +78,15 @@ class _AppMenuState extends State<AppMenu> {
                 await apps.launchApp(app);
                 widget.onClose(AppMenuResult.none);
               }, autofocus: true),
+              if (recent != null && web == null && !WebShortcut.isWebPackage(app.packageName))
+                _tile(Icons.close_rounded, 'Close app', () async {
+                  final messenger = ScaffoldMessenger.maybeOf(context);
+                  widget.onClose(AppMenuResult.none);
+                  final outcome = await recent.close(app.packageName);
+                  if (outcome.failed > 0 || !outcome.available) {
+                    messenger?.showSnackBar(SnackBar(content: Text(closeOutcomeText(outcome))));
+                  }
+                }),
               if (category?.sort == CategorySort.manual)
                 _tile(Icons.open_with_rounded, l.reorder, () => widget.onClose(AppMenuResult.reorderApp)),
               _tile(favorite ? Icons.star_rounded : Icons.star_border_rounded,

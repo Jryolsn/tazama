@@ -10,7 +10,9 @@ import 'package:flauncher/media_panel/stream_view.dart';
 import 'package:flauncher/models/app.dart';
 import 'package:flauncher/nebula_theme.dart';
 import 'package:flauncher/providers/apps_service.dart';
+import 'package:flauncher/providers/recent_apps_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
+import 'package:flauncher/widgets/recent_apps_panel.dart';
 import 'package:flauncher/providers/watch_next_service.dart';
 import 'package:flauncher/widgets/date_time_widget.dart';
 import 'package:flutter/material.dart';
@@ -44,6 +46,7 @@ String desktopTypeName(DesktopWidgetType type) => switch (type) {
       DesktopWidgetType.app => 'App',
       DesktopWidgetType.watchNext => 'Continue watching',
       DesktopWidgetType.phone => 'Phone',
+      DesktopWidgetType.recentApps => 'Recent apps',
     };
 
 IconData desktopTypeIcon(DesktopWidgetType type) => switch (type) {
@@ -53,6 +56,7 @@ IconData desktopTypeIcon(DesktopWidgetType type) => switch (type) {
       DesktopWidgetType.app => Icons.apps_rounded,
       DesktopWidgetType.watchNext => Icons.play_circle_rounded,
       DesktopWidgetType.phone => Icons.cast_connected_rounded,
+      DesktopWidgetType.recentApps => Icons.layers_rounded,
     };
 
 /// Size a new widget of this type starts with.
@@ -63,6 +67,7 @@ IconData desktopTypeIcon(DesktopWidgetType type) => switch (type) {
       DesktopWidgetType.app => (1, 1),
       DesktopWidgetType.watchNext => (2, 1),
       DesktopWidgetType.phone => (2, 2),
+      DesktopWidgetType.recentApps => (2, 1),
     };
 
 App? _appOf(BuildContext context, String? packageName) =>
@@ -106,6 +111,8 @@ Future<void> activateDesktopItem(BuildContext context, DesktopItem item, HaState
     case DesktopWidgetType.phone:
       // Full screen takes the phone over; the small picture comes back when the home screen does.
       await FLauncherChannel().openPhoneCamera();
+    case DesktopWidgetType.recentApps:
+      await showRecentAppsPanel(context);
   }
 }
 
@@ -141,6 +148,7 @@ class DesktopItemContent extends StatelessWidget {
         DesktopWidgetType.app => _AppShortcut(item: item),
         DesktopWidgetType.watchNext => const _WatchNext(),
         DesktopWidgetType.phone => _Phone(live: live, editing: editing, focused: focused),
+        DesktopWidgetType.recentApps => _RecentApps(wide: item.width > 1),
       };
 }
 
@@ -321,6 +329,67 @@ class _AppShortcutState extends State<_AppShortcut> {
       ],
     );
   }
+}
+
+/// Icons of the latest apps; OK opens the Recent apps panel.
+class _RecentApps extends StatelessWidget {
+  final bool wide;
+
+  const _RecentApps({required this.wide});
+
+  @override
+  Widget build(BuildContext context) {
+    final recent = context.watch<RecentAppsService>();
+    final apps = context.watch<AppsService>();
+    final shown = [
+      for (final r in recent.apps)
+        if (apps.getApplication(r.packageName) != null) r.packageName,
+    ];
+    if (shown.isEmpty) return const DesktopPlaceholder(icon: Icons.layers_rounded, text: 'No recent apps');
+    final max = wide ? 4 : 1;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Label(shown.length == 1 ? 'Recent apps · 1 app' : 'Recent apps · ${shown.length} apps'),
+          const SizedBox(height: 8),
+          Expanded(
+            child: Row(
+              children: [
+                for (final pkg in shown.take(max))
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: AspectRatio(aspectRatio: 1, child: _RecentIcon(pkg, key: ValueKey(pkg))),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecentIcon extends StatefulWidget {
+  final String packageName;
+
+  const _RecentIcon(this.packageName, {super.key});
+
+  @override
+  State<_RecentIcon> createState() => _RecentIconState();
+}
+
+class _RecentIconState extends State<_RecentIcon> {
+  late final Future<Uint8List> _icon = context.read<AppsService>().getAppIcon(widget.packageName);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+        future: _icon,
+        builder: (_, snapshot) => snapshot.hasData && snapshot.data!.isNotEmpty
+            ? Image.memory(snapshot.data!, gaplessPlayback: true, fit: BoxFit.contain)
+            : const Icon(Icons.apps_rounded, color: Nebula.text),
+      );
 }
 
 class _WatchNext extends StatelessWidget {

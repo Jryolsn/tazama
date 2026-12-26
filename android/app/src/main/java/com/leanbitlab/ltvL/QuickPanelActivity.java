@@ -98,10 +98,17 @@ public class QuickPanelActivity extends FlutterActivity {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     result.success(null);
                 }
-                case "openLauncherSettings", "openMediaPanelSettings" -> {
+                case "closeApp" -> {
+                    if (panel != null) panel.close();
+                    String pkg = call.arguments();
+                    ArcAccessibilityService.closeApps(java.util.List.of(pkg), true, outcome -> {});
+                    result.success(null);
+                }
+                case "openLauncherSettings", "openMediaPanelSettings", "openRecentApps" -> {
                     if (panel != null) panel.close();
                     MainActivity.openSettingsTarget = switch (call.method) {
                         case "openMediaPanelSettings" -> "media_panel";
+                        case "openRecentApps" -> "recent_apps";
                         default -> "settings";
                     };
                     MainActivity.openSettingsOnResume = true;

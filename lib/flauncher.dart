@@ -24,8 +24,10 @@ import 'package:flauncher/desktop/desktop.dart';
 import 'package:flauncher/desktop/taskbar.dart';
 import 'package:flauncher/providers/app_lock_service.dart';
 import 'package:flauncher/providers/apps_service.dart';
+import 'package:flauncher/providers/recent_apps_service.dart';
 import 'package:flauncher/providers/brightness_service.dart';
 import 'package:flauncher/widgets/settings/settings_panel.dart';
+import 'package:flauncher/widgets/recent_apps_panel.dart';
 import 'package:flutter/services.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:flauncher/nebula_theme.dart';
@@ -61,7 +63,9 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     try {
       final target = await mainMethodChannel.invokeMethod<Object?>('consumeOpenSettings');
       if (!mounted) return;
-      if (target == 'media_panel') {
+      if (target == 'recent_apps') {
+        showRecentAppsPanel(context);
+      } else if (target == 'media_panel') {
         showDialog(context: context, builder: (_) => const SettingsPanel(initialRoute: MediaPanelSettingsPage.routeName));
       } else if (target == 'settings' || target == true) {
         showDialog(context: context, builder: (_) => const SettingsPanel());
@@ -84,6 +88,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed) {
       context.read<WatchNextService>().resume();
       context.read<AppLockService>().refresh();
+      context.read<RecentAppsService>().refresh();
       context.read<BrightnessService>().applyCurrentSlotBrightness();
       _openSettingsIfAsked();
     }
