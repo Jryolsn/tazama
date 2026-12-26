@@ -28,7 +28,6 @@ Two apps live in this repository:
 | `lib/home_assistant/` | Home Assistant module (connection, controls, notices). |
 | `lib/widgets/settings/` | Settings pages. |
 | `lib/models/web_shortcut.dart`, `lib/widgets/settings/web_shortcuts_page.dart` | Web shortcuts (websites as apps); browser is `WebShortcutActivity.java`. |
-| `lib/widgets/app_actions.dart` | The one app menu (hold OK on an app, Settings > Apps). |
 | `lib/providers/recent_apps_service.dart`, `RecentApps.java`, `AppCloser.java` | Recent apps and closing apps via TV Settings. |
 | `lib/database.dart` | Drift database. `database.drift.dart` is generated; schemas in `drift_schemas/`. |
 | `lib/l10n/` | Strings (ARB). English only. |

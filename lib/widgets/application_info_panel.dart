@@ -16,69 +16,27 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import 'package:flauncher/widgets/app_actions.dart';
+import 'package:flauncher/models/app.dart';
+import 'package:flauncher/models/category.dart';
+import 'package:flauncher/widgets/app_menu.dart';
 import 'package:flauncher/widgets/side_panel_dialog.dart';
 import 'package:flutter/material.dart';
 
-import '../models/app.dart';
-import '../models/category.dart';
-
-typedef ApplicationInfoPanelResult = AppActionResult;
-
-/// Holding OK on an app: the same menu as Settings > Apps > <app>, plus the category items.
+/// Side panel around the shared [AppMenu], opened by holding OK on an app card.
 class ApplicationInfoPanel extends StatelessWidget {
   final Category? category;
   final App application;
-  final ImageProvider? applicationIcon;
 
-  const ApplicationInfoPanel({
-    super.key,
-    required this.category,
-    required this.application,
-    this.applicationIcon,
-  });
+  const ApplicationInfoPanel({super.key, required this.category, required this.application});
 
   @override
-  Widget build(BuildContext context) {
-    return SidePanelDialog(
-      width: 300,
-      isRightSide: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              if (applicationIcon != null)
-                Image(image: applicationIcon!, width: 50)
-              else
-                const Icon(Icons.image_not_supported_rounded),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  application.name,
-                  style: Theme.of(context).textTheme.titleLarge,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            "${application.packageName} · v${application.version}",
-            style: Theme.of(context).textTheme.bodySmall,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const Divider(),
-          Expanded(
-            child: AppActions(
-              application: application,
-              category: category,
-              onDone: (result) => Navigator.of(context).pop(result),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SidePanelDialog(
+        width: 300,
+        isRightSide: false,
+        child: AppMenu(
+          application: application,
+          category: category,
+          onClose: (result) => Navigator.of(context).pop(result),
+        ),
+      );
 }
