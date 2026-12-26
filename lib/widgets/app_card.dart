@@ -26,6 +26,7 @@ import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/widgets/app_card_contour_painter.dart';
 import 'package:flauncher/widgets/application_info_panel.dart';
+import 'package:flauncher/widgets/app_menu.dart';
 import 'package:flauncher/widgets/focus_keyboard_listener.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -571,11 +572,11 @@ class _AppCardState extends State<AppCard> {
   }
 
   Future<void> _showPanel() async {
-    final result = await showDialog<ApplicationInfoPanelResult>(
+    final result = await showDialog<AppMenuResult>(
       context: context,
       builder: (context) => ApplicationInfoPanel(category: widget.category, application: widget.application),
     );
-    if (result == ApplicationInfoPanelResult.reorderApp && mounted) {
+    if (result == AppMenuResult.reorderApp && mounted) {
       setState(() => _moving = true);
     }
   }
