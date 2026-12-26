@@ -16,9 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:typed_data';
+
 import 'package:flauncher/l10n/app_localizations.dart';
 import 'package:flauncher/models/app.dart';
 import 'package:flauncher/models/category.dart';
+import 'package:flauncher/providers/app_lock_service.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/widgets/application_info_panel.dart';
 import 'package:flutter/material.dart';
@@ -47,10 +50,11 @@ void main() {
     when(appsService.applications).thenReturn([app]);
     when(appsService.hasCustomBanner(any)).thenAnswer((_) async => false);
     when(appsService.isAppInFavorites(any)).thenReturn(false);
+    when(appsService.getAppIcon(any)).thenAnswer((_) async => Uint8List(0));
 
     await _pumpWidgetWithProviders(tester, appsService, null, app);
 
-    await tester.tap(find.widgetWithText(TextButton, "Open"));
+    await tester.tap(find.text("Open"));
     await tester.pumpAndSettle();
     verify(appsService.launchApp(app));
   });
@@ -68,10 +72,12 @@ void main() {
     when(appsService.applications).thenReturn([]);
     when(appsService.hasCustomBanner(any)).thenAnswer((_) async => false);
     when(appsService.isAppInFavorites(any)).thenReturn(false);
+    when(appsService.getAppIcon(any)).thenAnswer((_) async => Uint8List(0));
 
     await _pumpWidgetWithProviders(tester, appsService, category, app);
 
-    await tester.tap(find.widgetWithText(TextButton, "Hide"));
+    await tester.scrollUntilVisible(find.text("Hide"), 50);
+    await tester.tap(find.text("Hide"));
     await tester.pumpAndSettle();
     verify(appsService.hideApplication(app));
   });
@@ -88,10 +94,12 @@ void main() {
     when(appsService.applications).thenReturn([]);
     when(appsService.hasCustomBanner(any)).thenAnswer((_) async => false);
     when(appsService.isAppInFavorites(any)).thenReturn(false);
+    when(appsService.getAppIcon(any)).thenAnswer((_) async => Uint8List(0));
 
     await _pumpWidgetWithProviders(tester, appsService, category, app);
 
-    await tester.tap(find.widgetWithText(TextButton, "Remove from Category 1"));
+    await tester.scrollUntilVisible(find.text("Remove from Category 1"), 50);
+    await tester.tap(find.text("Remove from Category 1"));
     await tester.pumpAndSettle();
     verify(appsService.removeFromCategory(app, category));
   });
@@ -108,14 +116,31 @@ void main() {
     when(appsService.applications).thenReturn([]);
     when(appsService.hasCustomBanner(any)).thenAnswer((_) async => false);
     when(appsService.isAppInFavorites(any)).thenReturn(false);
+    when(appsService.getAppIcon(any)).thenAnswer((_) async => Uint8List(0));
 
     await _pumpWidgetWithProviders(tester, appsService, category, app);
 
-    final appInfoFinder = find.widgetWithText(TextButton, "Application info");
+    final appInfoFinder = find.text("Application info");
     await tester.scrollUntilVisible(appInfoFinder, 50);
     await tester.tap(appInfoFinder);
     await tester.pumpAndSettle();
     verify(appsService.openAppInfo(app));
+  });
+
+  testWidgets("Menu from a category row has Lock, like Settings > Apps", (tester) async {
+    final appsService = MockAppsService();
+    final category = fakeCategory(name: "Category 1", order: 0);
+    final app = fakeApp(packageName: "me.efesser.flauncher", name: "FLauncher", version: "1.0.0");
+    when(appsService.categories).thenReturn([category]);
+    when(appsService.applications).thenReturn([]);
+    when(appsService.hasCustomBanner(any)).thenAnswer((_) async => false);
+    when(appsService.isAppInFavorites(any)).thenReturn(false);
+    when(appsService.getAppIcon(any)).thenAnswer((_) async => Uint8List(0));
+
+    await _pumpWidgetWithProviders(tester, appsService, category, app);
+
+    await tester.scrollUntilVisible(find.text("Lock"), 50);
+    expect(find.text("Lock"), findsOneWidget);
   });
 
   testWidgets("'Uninstall' calls AppsService", (tester) async {
@@ -130,10 +155,11 @@ void main() {
     when(appsService.applications).thenReturn([]);
     when(appsService.hasCustomBanner(any)).thenAnswer((_) async => false);
     when(appsService.isAppInFavorites(any)).thenReturn(false);
+    when(appsService.getAppIcon(any)).thenAnswer((_) async => Uint8List(0));
 
     await _pumpWidgetWithProviders(tester, appsService, category, app);
 
-    final uninstallFinder = find.widgetWithText(TextButton, "Uninstall");
+    final uninstallFinder = find.text("Uninstall");
     await tester.scrollUntilVisible(uninstallFinder, 50);
     await tester.tap(uninstallFinder);
     await tester.pumpAndSettle();
@@ -151,6 +177,7 @@ Future<void> _pumpWidgetWithProviders(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<AppsService>.value(value: appsService),
+        ChangeNotifierProvider<AppLockService?>(create: (_) => AppLockService()),
       ],
       builder: (_, __) => MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
