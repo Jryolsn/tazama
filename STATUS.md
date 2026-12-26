@@ -64,6 +64,11 @@ how to work in this repo: `AGENT.md`.
   Not yet tested on the TV.
 - Tazama Link shows only the actions that fit the current state (pair, off, ready, camera, paused, casting), also in
   its notification. Show camera / Cast screen wake a sleeping TV (screen on, CEC turns the set on).
+- Tazama Link UX pass (2026-12-26): status card with one primary action and quiet secondary ones, service errors
+  (network, cast start, wake) shown in the card instead of only the notification, a "Pairing…" state with Cancel
+  after typing a code (and a message if no TV answers), camera permission that was denied for good opens app settings,
+  "Recommended" rows for background/overlay access, casting settings as switches, pairing hint names the real TV
+  path (Settings › Tazama Link › Open camera view), "Show full screen" goes to the TV being cast to.
 - Link protocol v3 (2026-12-16): every message after the handshake is AES-256-GCM encrypted (key per direction and
   connection), the wake is sealed and the phone's live status goes sealed to paired TVs instead of mDNS TXT.
   TV app and Tazama Link must be updated together.
