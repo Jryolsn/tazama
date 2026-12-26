@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/l10n/app_localizations.dart';
@@ -11,6 +10,7 @@ import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/recent_apps_service.dart';
 import 'package:flauncher/providers/vpn_guard_service.dart';
 import 'package:flauncher/widgets/add_to_category_dialog.dart';
+import 'package:flauncher/widgets/focus_keyboard_listener.dart';
 import 'package:flauncher/widgets/settings/focusable_settings_tile.dart';
 import 'package:flauncher/widgets/settings/launcher_section_panel_page.dart';
 import 'package:flauncher/widgets/settings/settings_panel.dart';
@@ -18,6 +18,7 @@ import 'package:flauncher/widgets/settings/settings_theme.dart';
 import 'package:flauncher/widgets/settings/web_shortcuts_page.dart';
 import 'package:flauncher/widgets/tv_media_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
@@ -43,6 +44,20 @@ class _AppMenuState extends State<AppMenu> {
 
   App get app => widget.application;
 
+  // The menu opens while OK is still held (long press). Ignore that held press
+  // until OK is pressed again, or its repeats would trigger the focused tile.
+  bool _okArmed = false;
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (!longPressableKeys.contains(event.logicalKey)) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) {
+      _okArmed = true;
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyRepeatEvent || !_okArmed) return KeyEventResult.handled;
+    return KeyEventResult.ignored;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -65,82 +80,102 @@ class _AppMenuState extends State<AppMenu> {
     final locked = lock?.isLocked(app.packageName) ?? false;
     final guarded = vpn?.isGuarded(app.packageName) ?? false;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _header(context, web),
-        const SizedBox(height: 12),
-        const SettingsSectionDivider(),
-        Expanded(
-          child: ListView(
-            children: [
-              _tile(Icons.open_in_new_rounded, l.open, () async {
-                await apps.launchApp(app);
-                widget.onClose(AppMenuResult.none);
-              }, autofocus: true),
-              if (recent != null && web == null && !WebShortcut.isWebPackage(app.packageName))
-                _tile(Icons.close_rounded, 'Close app', () async {
-                  final messenger = ScaffoldMessenger.maybeOf(context);
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _header(context, web),
+          const SizedBox(height: 12),
+          const SettingsSectionDivider(),
+          Expanded(
+            child: ListView(
+              children: [
+                _tile(Icons.open_in_new_rounded, l.open, () async {
+                  await apps.launchApp(app);
                   widget.onClose(AppMenuResult.none);
-                  final outcome = await recent.close(app.packageName);
-                  if (outcome.failed > 0 || !outcome.available) {
-                    messenger?.showSnackBar(SnackBar(content: Text(closeOutcomeText(outcome))));
-                  }
-                }),
-              if (category?.sort == CategorySort.manual)
-                _tile(Icons.open_with_rounded, l.reorder, () => widget.onClose(AppMenuResult.reorderApp)),
-              _tile(favorite ? Icons.star_rounded : Icons.star_border_rounded,
-                  favorite ? l.removeFromFavorites : l.addToFavorites, () => apps.toggleFavorite(app)),
-              if (!app.hidden)
-                _tile(Icons.add_box_rounded, l.addToCategory,
-                    () => showDialog<Category>(context: context, builder: (_) => AddToCategoryDialog(app))),
-              if (category != null) ...[
-                _tile(Icons.delete_sweep_rounded, l.removeFrom(category.name), () async {
-                  await apps.removeFromCategory(app, category);
-                  widget.onClose(AppMenuResult.none);
-                }),
-                _tile(Icons.tune_rounded, 'Edit ${category.name}', () => _editCategory(category)),
-              ],
-              const SettingsSectionDivider(),
-              _tile(app.hidden ? Icons.visibility_rounded : Icons.visibility_off_rounded,
-                  app.hidden ? l.show : l.hide, () async {
-                if (app.hidden) {
-                  await apps.showApplication(app);
-                } else {
-                  await apps.hideApplication(app);
-                }
-                widget.onClose(AppMenuResult.none);
-              }),
-              if (lock != null)
-                _tile(locked ? Icons.lock_open_rounded : Icons.lock_rounded, locked ? 'Unlock' : 'Lock',
-                    () => lock.toggleLock(app.packageName)),
-              if (vpn != null)
-                _tile(guarded ? Icons.vpn_lock_rounded : Icons.vpn_key_rounded,
-                    guarded ? "Don't require VPN" : 'Require VPN', () => vpn.toggleGuarded(app.packageName)),
-              const SettingsSectionDivider(),
-              FutureBuilder<bool>(
-                future: _hasCustomBanner,
-                builder: (context, snapshot) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _tile(Icons.image_search_rounded, l.setCustomBanner, _setBanner),
-                    if (snapshot.data ?? false) _tile(Icons.hide_image_rounded, l.clearCustomBanner, _clearBanner),
-                  ],
+                }, autofocus: true),
+                if (recent != null && web == null && !WebShortcut.isWebPackage(app.packageName))
+                  _tile(Icons.close_rounded, 'Close app', () async {
+                    final messenger = ScaffoldMessenger.maybeOf(context);
+                    widget.onClose(AppMenuResult.none);
+                    final outcome = await recent.close(app.packageName);
+                    if (outcome.failed > 0 || !outcome.available) {
+                      messenger?.showSnackBar(SnackBar(content: Text(closeOutcomeText(outcome))));
+                    }
+                  }),
+                if (category?.sort == CategorySort.manual)
+                  _tile(Icons.open_with_rounded, l.reorder, () => widget.onClose(AppMenuResult.reorderApp)),
+                _tile(
+                  favorite ? Icons.star_rounded : Icons.star_border_rounded,
+                  favorite ? l.removeFromFavorites : l.addToFavorites,
+                  () => apps.toggleFavorite(app),
                 ),
-              ),
-              const SettingsSectionDivider(),
-              if (web != null)
-                _tile(Icons.edit_rounded, 'Edit web shortcut', () => editWebShortcut(context, web))
-              else
-                _tile(Icons.info_rounded, l.appInfo, () => apps.openAppInfo(app)),
-              _tile(Icons.delete_rounded, web != null ? 'Remove shortcut' : l.uninstall, () async {
-                await apps.uninstallApp(app);
-                widget.onClose(AppMenuResult.none);
-              }),
-            ],
+                if (!app.hidden)
+                  _tile(
+                    Icons.add_box_rounded,
+                    l.addToCategory,
+                    () => showDialog<Category>(context: context, builder: (_) => AddToCategoryDialog(app)),
+                  ),
+                if (category != null) ...[
+                  _tile(Icons.delete_sweep_rounded, l.removeFrom(category.name), () async {
+                    await apps.removeFromCategory(app, category);
+                    widget.onClose(AppMenuResult.none);
+                  }),
+                  _tile(Icons.tune_rounded, 'Edit ${category.name}', () => _editCategory(category)),
+                ],
+                const SettingsSectionDivider(),
+                _tile(
+                  app.hidden ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                  app.hidden ? l.show : l.hide,
+                  () async {
+                    if (app.hidden) {
+                      await apps.showApplication(app);
+                    } else {
+                      await apps.hideApplication(app);
+                    }
+                    widget.onClose(AppMenuResult.none);
+                  },
+                ),
+                if (lock != null)
+                  _tile(
+                    locked ? Icons.lock_open_rounded : Icons.lock_rounded,
+                    locked ? 'Unlock' : 'Lock',
+                    () => lock.toggleLock(app.packageName),
+                  ),
+                if (vpn != null)
+                  _tile(
+                    guarded ? Icons.vpn_lock_rounded : Icons.vpn_key_rounded,
+                    guarded ? "Don't require VPN" : 'Require VPN',
+                    () => vpn.toggleGuarded(app.packageName),
+                  ),
+                const SettingsSectionDivider(),
+                FutureBuilder<bool>(
+                  future: _hasCustomBanner,
+                  builder: (context, snapshot) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _tile(Icons.image_search_rounded, l.setCustomBanner, _setBanner),
+                      if (snapshot.data ?? false) _tile(Icons.hide_image_rounded, l.clearCustomBanner, _clearBanner),
+                    ],
+                  ),
+                ),
+                const SettingsSectionDivider(),
+                if (web != null)
+                  _tile(Icons.edit_rounded, 'Edit web shortcut', () => editWebShortcut(context, web))
+                else
+                  _tile(Icons.info_rounded, l.appInfo, () => apps.openAppInfo(app)),
+                _tile(Icons.delete_rounded, web != null ? 'Remove shortcut' : l.uninstall, () async {
+                  await apps.uninstallApp(app);
+                  widget.onClose(AppMenuResult.none);
+                }),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -160,8 +195,7 @@ class _AppMenuState extends State<AppMenu> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(app.name, style: theme.titleLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
-              Text(web?.url ?? 'v${app.version}',
-                  style: theme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(web?.url ?? 'v${app.version}', style: theme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
             ],
           ),
         ),
@@ -170,11 +204,11 @@ class _AppMenuState extends State<AppMenu> {
   }
 
   Widget _tile(IconData icon, String title, VoidCallback onTap, {bool autofocus = false}) => FocusableSettingsTile(
-        autofocus: autofocus,
-        leading: Icon(icon),
-        title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        onPressed: onTap,
-      );
+    autofocus: autofocus,
+    leading: Icon(icon),
+    title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+    onPressed: onTap,
+  );
 
   void _editCategory(Category category) {
     final sections = context.read<AppsService>().launcherSections;
