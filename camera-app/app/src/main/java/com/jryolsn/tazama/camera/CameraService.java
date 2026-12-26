@@ -80,6 +80,8 @@ public class CameraService extends Service {
 
     static volatile boolean running;
     static volatile String status = "";
+    /** Set with the status when something went wrong; empty otherwise. Shown in the app. */
+    static volatile String problem = "";
     static volatile Runnable uiListener;
     /** The user stopped the stream on the phone; the TV stays connected but gets nothing. */
     static volatile boolean paused;
@@ -127,7 +129,8 @@ public class CameraService extends Service {
     private WifiManager.WifiLock wifiLock;
     /** Keeps the phone screen on (dimmed) while casting, so the screen timeout does not lock it and end the cast. */
     private PowerManager.WakeLock screenLock;
-    private String castTvId;
+    /** The TV the current cast goes to. */
+    static volatile String castTvId;
     private volatile long screenOffAt;
     private BroadcastReceiver screenReceiver;
 
@@ -245,6 +248,8 @@ public class CameraService extends Service {
         live = "";
         tvConnected = false;
         source = "";
+        problem = "";
+        castTvId = null;
         Connection c = current;
         current = null;
         if (c != null) c.close();
@@ -308,6 +313,15 @@ public class CameraService extends Service {
     }
 
     private void setStatus(String text) {
+        report(text, "");
+    }
+
+    private void setProblem(String text) {
+        report(text, text);
+    }
+
+    private void report(String text, String trouble) {
+        problem = trouble;
         status = text;
         if (running) {
             getSystemService(NotificationManager.class).notify(1, notification(text));
@@ -349,7 +363,7 @@ public class CameraService extends Service {
                 if (running) {
                     Log.w(TAG, "server stopped", e);
                     failed = true;
-                    setStatus("Network error: " + e.getMessage() + ". Retrying…");
+                    setProblem("Network error (" + e.getMessage() + "). Retrying…");
                 }
             } finally {
                 closeQuietly(srv);
@@ -723,12 +737,12 @@ public class CameraService extends Service {
             if (wakeTv && !tvConnected && castTvId != null) {
                 boolean full = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_CAST_FULL_SCREEN, false);
                 TvWaker.wake(this, store, castTvId, full, (ok, msg) -> {
-                    if (!ok && running && !tvConnected) setStatus(msg);
+                    if (!ok && running && !tvConnected) setProblem(msg);
                 });
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "cannot start casting", e);
-            setStatus("Could not start casting: " + e.getMessage());
+            setProblem("Could not start casting (" + e.getMessage() + ").");
         }
     }
 
