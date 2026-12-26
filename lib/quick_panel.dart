@@ -289,6 +289,25 @@ class _QuickPanel extends StatelessWidget {
           ),
           const SettingsSectionDivider(),
         ];
+      case 'apps':
+        final open = _currentApp.value;
+        final openPackage = open?['packageName'] as String?;
+        return [
+          if (openPackage != null)
+            FocusableSettingsTile(
+              leading: const Icon(Icons.close_rounded),
+              autofocus: first,
+              title: Text('Close ${open!['name'] ?? openPackage}', style: textStyle, overflow: TextOverflow.ellipsis),
+              onPressed: () => _panelChannel.invokeMethod('closeApp', openPackage),
+            ),
+          FocusableSettingsTile(
+            leading: const Icon(Icons.layers_outlined),
+            autofocus: first && openPackage == null,
+            title: Text('Recent apps', style: textStyle),
+            onPressed: () => _panelChannel.invokeMethod('openRecentApps'),
+          ),
+          const SettingsSectionDivider(),
+        ];
       case 'camera':
         return [
           FocusableSettingsTile(

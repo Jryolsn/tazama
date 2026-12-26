@@ -39,7 +39,7 @@ void main() async {
     await sharedPreferences.setStringList("quick_panel_order", ["camera", "gone", "dim"]);
     final settingsService = SettingsService(sharedPreferences);
 
-    expect(settingsService.quickPanelOrder, ["camera", "dim", "vpn", "lock", "mediaPanel"]);
+    expect(settingsService.quickPanelOrder, ["camera", "dim", "vpn", "lock", "apps", "mediaPanel"]);
 
     await settingsService.moveQuickPanelItem("dim", -1);
     expect(settingsService.quickPanelOrder.take(2), ["dim", "camera"]);

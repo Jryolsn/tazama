@@ -1,11 +1,18 @@
 # Status
 
-_Last updated: 2026-12-12_
+_Last updated: 2026-12-26_
 
 Project state at a glance. Work in progress is planned in `dev-tickets/` (map: `dev-tickets/INDEX.md`);
 how to work in this repo: `AGENT.md`.
 
 ## Now
+- Recent apps and one app menu (2026-12-26): Android 14 lets an app end only its own processes
+  (`killBackgroundProcesses` does nothing to others, so VPN guard's block mode can't end apps either). The accessibility
+  service records apps that come to the front (`RecentApps.java`, cleared on reboot) and closes apps through TV Settings
+  (`AppCloser.java`: opens the app's page, presses "Force stop" and "OK" under a dark cover; labels read from the
+  Settings app). UI: desktop widget "Recent apps" (OK opens a panel: open, close one, close all), quick panel item
+  "Apps" (close the open app, recent apps), and "Close app" in the app menu. Holding OK on an app and Settings > Apps
+  now show the same menu (`lib/widgets/app_actions.dart`), including Lock and Require VPN. Not yet tested on the TV.
 - Releases and CI (2026-12-12, code review BLD-02/03/04/06, CORE-04/07): TV and Tazama Link get separate releases
   (`v*` / `link-v*`), Link only when `camera-app/` changed. Every device needs Obtainium filters from
   `docs/releases.md`. A `check` job (analyze + test) gates releases; publish is serialized, re-runnable and never

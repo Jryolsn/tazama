@@ -98,6 +98,7 @@ public class ArcAccessibilityService extends AccessibilityService {
     };
 
     private View dimView;
+    private AppCloser appCloser;
 
     /** Applies the dim layer if the service runs. Returns false when it isn't enabled. */
     static boolean applyDarkness(Context context, int darkness) {
@@ -239,6 +240,14 @@ public class ArcAccessibilityService extends AccessibilityService {
         return instance != null;
     }
 
+    /** Closes [packages] through TV Settings. False when the service isn't running. */
+    static boolean closeApps(java.util.List<String> packages, boolean returnHome, AppCloser.Done done) {
+        ArcAccessibilityService service = instance;
+        if (service == null) return false;
+        service.handler.post(() -> service.appCloser.close(packages, returnHome, done));
+        return true;
+    }
+
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE);
     }
@@ -246,6 +255,8 @@ public class ArcAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         instance = this;
+        appCloser = new AppCloser(this, handler);
+        RecentApps.onServiceStarted(this);
         // The accessibility layer replaces the ordinary overlay, which Settings would hide.
         stopService(new Intent(this, DimOverlayService.class));
         setDarkness((int) prefs(this).getLong(KEY_DARKNESS, 0));
@@ -280,6 +291,7 @@ public class ArcAccessibilityService extends AccessibilityService {
         removeDim();
         removeNotice();
         hidePanel();
+        if (appCloser != null) appCloser.cancel();
         instance = null;
         return super.onUnbind(intent);
     }
@@ -308,6 +320,7 @@ public class ArcAccessibilityService extends AccessibilityService {
         boolean entered = !pkg.equals(foreground);
         if (entered) {
             foreground = pkg;
+            RecentApps.onAppEntered(this, pkg);
             AppLockStore.onAppLeft(this, pkg);
             VpnGuard.onAppLeft(pkg);
             hideVpnToast();

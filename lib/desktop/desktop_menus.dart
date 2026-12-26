@@ -148,6 +148,7 @@ Future<(DesktopWidgetType, String?)?> pickDesktopWidget(BuildContext context) as
     case DesktopWidgetType.clock:
     case DesktopWidgetType.watchNext:
     case DesktopWidgetType.phone:
+    case DesktopWidgetType.recentApps:
       return (type, null);
     case DesktopWidgetType.camera:
       final cameras = context.read<MediaPanelService>().cards.where((c) => c.type == MediaCardType.camera);

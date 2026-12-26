@@ -44,7 +44,7 @@ const String ACCENT_COLOR_WHITE = "FFFFFF";
 
 
 /// Shortcuts the quick panel can show, in default order.
-const List<String> quickPanelItemIds = ['dim', 'vpn', 'lock', 'camera', 'mediaPanel'];
+const List<String> quickPanelItemIds = ['dim', 'vpn', 'lock', 'apps', 'camera', 'mediaPanel'];
 
 
 class SettingsService extends ChangeNotifier {

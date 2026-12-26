@@ -20,7 +20,11 @@ import 'package:flauncher/l10n/app_localizations.dart';
 import 'package:flauncher/models/app.dart';
 import 'package:flauncher/models/category.dart';
 import 'package:flauncher/providers/apps_service.dart';
+import 'package:flauncher/providers/app_lock_service.dart';
+import 'package:flauncher/providers/recent_apps_service.dart';
+import 'package:flauncher/providers/vpn_guard_service.dart';
 import 'package:flauncher/widgets/application_info_panel.dart';
+import 'package:flauncher/widgets/settings/focusable_settings_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
@@ -50,9 +54,23 @@ void main() {
 
     await _pumpWidgetWithProviders(tester, appsService, null, app);
 
-    await tester.tap(find.widgetWithText(TextButton, "Open"));
+    await tester.tap(find.widgetWithText(FocusableSettingsTile, "Open"));
     await tester.pumpAndSettle();
     verify(appsService.launchApp(app));
+  });
+
+  testWidgets("holding OK shows the same Lock, VPN and Close items as Settings > Apps", (tester) async {
+    final appsService = MockAppsService();
+    final app = fakeApp(packageName: "com.example.tv", name: "Example", version: "1.0.0");
+    when(appsService.applications).thenReturn([app]);
+    when(appsService.hasCustomBanner(any)).thenAnswer((_) async => false);
+    when(appsService.isAppInFavorites(any)).thenReturn(false);
+
+    await _pumpWidgetWithProviders(tester, appsService, null, app);
+
+    expect(find.widgetWithText(FocusableSettingsTile, "Lock"), findsOneWidget);
+    expect(find.widgetWithText(FocusableSettingsTile, "Require VPN"), findsOneWidget);
+    expect(find.widgetWithText(FocusableSettingsTile, "Close app"), findsOneWidget);
   });
 
   testWidgets("'Hide' calls AppsService", (tester) async {
@@ -71,7 +89,7 @@ void main() {
 
     await _pumpWidgetWithProviders(tester, appsService, category, app);
 
-    await tester.tap(find.widgetWithText(TextButton, "Hide"));
+    await tester.tap(find.widgetWithText(FocusableSettingsTile, "Hide"));
     await tester.pumpAndSettle();
     verify(appsService.hideApplication(app));
   });
@@ -91,7 +109,7 @@ void main() {
 
     await _pumpWidgetWithProviders(tester, appsService, category, app);
 
-    await tester.tap(find.widgetWithText(TextButton, "Remove from Category 1"));
+    await tester.tap(find.widgetWithText(FocusableSettingsTile, "Remove from Category 1"));
     await tester.pumpAndSettle();
     verify(appsService.removeFromCategory(app, category));
   });
@@ -111,7 +129,7 @@ void main() {
 
     await _pumpWidgetWithProviders(tester, appsService, category, app);
 
-    final appInfoFinder = find.widgetWithText(TextButton, "Application info");
+    final appInfoFinder = find.widgetWithText(FocusableSettingsTile, "Application info");
     await tester.scrollUntilVisible(appInfoFinder, 50);
     await tester.tap(appInfoFinder);
     await tester.pumpAndSettle();
@@ -133,7 +151,7 @@ void main() {
 
     await _pumpWidgetWithProviders(tester, appsService, category, app);
 
-    final uninstallFinder = find.widgetWithText(TextButton, "Uninstall");
+    final uninstallFinder = find.widgetWithText(FocusableSettingsTile, "Uninstall");
     await tester.scrollUntilVisible(uninstallFinder, 50);
     await tester.tap(uninstallFinder);
     await tester.pumpAndSettle();
@@ -151,6 +169,9 @@ Future<void> _pumpWidgetWithProviders(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<AppsService>.value(value: appsService),
+        ChangeNotifierProvider(create: (_) => AppLockService()),
+        ChangeNotifierProvider(create: (_) => VpnGuardService()),
+        ChangeNotifierProvider(create: (_) => RecentAppsService()),
       ],
       builder: (_, __) => MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,

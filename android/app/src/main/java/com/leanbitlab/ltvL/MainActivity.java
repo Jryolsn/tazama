@@ -236,6 +236,18 @@ public class MainActivity extends FlutterActivity {
                 case "appLockHasPin" -> result.success(AppLockStore.hasPin(this));
                 case "appLockGetType" -> result.success(AppLockStore.lockType(this));
                 case "appLockIsActive" -> result.success(ArcAccessibilityService.isRunning());
+                case "recentApps" -> result.success(RecentApps.list(this));
+                case "forgetRecentApp" -> {
+                    RecentApps.forget(this, call.arguments());
+                    result.success(true);
+                }
+                case "closeApps" -> {
+                    List<String> packages = call.argument("packages");
+                    Boolean returnHome = call.argument("returnHome");
+                    boolean started = ArcAccessibilityService.closeApps(packages, returnHome == null || returnHome,
+                            outcome -> runOnUiThread(() -> result.success(outcome)));
+                    if (!started) result.success(null);
+                }
                 case "appLockGetRelockMinutes" -> result.success(AppLockStore.relockMinutes(this));
                 case "appLockSetRelockMinutes" -> {
                     AppLockStore.setRelockMinutes(this, call.<Integer>argument("minutes"));

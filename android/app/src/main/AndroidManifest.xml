@@ -52,6 +52,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <queries>
+        <!-- TV Settings, whose "Force stop" label Tazama reads to close apps. -->
+        <package android:name="com.android.tv.settings" />
         <!-- VPN apps, for the VPN guard's "Open <VPN app>" button. -->
         <intent>
             <action android:name="android.net.VpnService" />
